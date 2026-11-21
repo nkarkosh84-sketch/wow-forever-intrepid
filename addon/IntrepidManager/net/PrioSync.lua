@@ -16,8 +16,8 @@
 -- name comes from the server: nobody can send as someone else, but the copy has no signature); a copy is checked whole (checksum and
 -- content, as a paste) before it is imported. While a loot session is open the import waits, and is tried again every
 -- PrioSync.RETRY seconds. Who may receive a copy follows core/PriorityView.AUDIENCE: with "officers" an officer's addon sends
--- copies to officers only. (With "notes-officers" the copy still carries the council notes and only the Priorities tab hides them:
--- stripping them before sending needs a night writer in the addon, not built.)
+-- copies to officers only; with "notes-officers" a guildmate below Officer Alt gets the copy written again without the council
+-- notes (ns.Night.write), so they never reach that addon.
 --
 --   local sync = ns.Net.PrioSync.new({
 --     held = function() return { id, at, text } or nil end,     -- the copy the addon holds now (db.night)
@@ -121,11 +121,19 @@ function PrioSync.new(context)
     return nil
   end
 
-  -- Who may be sent a copy (core/PriorityView.AUDIENCE): everyone, or with "officers" only officers.
-  local function mayReceive(name)
+  -- What `name` may be sent (core/PriorityView.AUDIENCE): { see, notes }.
+  local function access(name)
     local View = ns.PriorityView
-    if not View then return true end
-    return View.access(officer(name) == true).see
+    if not View then return { see = true, notes = true } end
+    return View.access(officer(name) == true)
+  end
+
+  -- The copy's text without its council notes, or nil when it does not read or cannot be written again.
+  local function withoutNotes(text)
+    local result = read(text)
+    if type(result) ~= "table" or not result.ok then return nil end
+    local ok, written = pcall(ns.Night.write, result, { notes = false })
+    return ok and written or nil
   end
 
   local function between(range) return range[1] + (range[2] - range[1]) * random() end
@@ -257,7 +265,13 @@ function PrioSync.new(context)
     local copy = held()
     if not (copy and copy.id == id and type(copy.text) == "string" and copy.text ~= "") then return end
     if officer(me()) ~= true then return end -- (only an officer's copy is taken: nobody else sends)
-    if not mayReceive(name) then return end
+    local allowed = access(name)
+    if not allowed.see then return end
+    local text = copy.text
+    if not allowed.notes then
+      text = withoutNotes(text)
+      if not text then return end
+    end
     for _, entry in ipairs(outgoing) do
       if keyOf(entry.to) == keyOf(name) then
         -- asked again: what came before was lost on their side (it went quiet there), so it starts over
@@ -268,7 +282,7 @@ function PrioSync.new(context)
     if #outgoing >= PrioSync.MAX_SENDS then return end
     -- (255 characters a message: the header has the id and two numbers of at most 4 digits)
     local size = math.min(PrioSync.PART, 255 - 16 - #id)
-    outgoing[#outgoing + 1] = { to = name, id = id, text = copy.text, size = size, total = math.ceil(#copy.text / size), seq = 1 }
+    outgoing[#outgoing + 1] = { to = name, id = id, text = text, size = size, total = math.ceil(#text / size), seq = 1 }
     if not sending then
       sending = true
       pump()

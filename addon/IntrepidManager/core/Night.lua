@@ -9,6 +9,8 @@
 -- Night.merge(held, result, at)      the night to keep after Import: the copy, plus what the addon had outside its scope
 -- Night.covers(scope, row)           whether a priority or a boss is inside what a copy covers
 -- Night.signature(priority, byK)     a priority's content as one string, its lines by roster id
+-- Night.write(result, options)       the night string again, from the rows that passed the checks (options.notes = false: without the
+--                                    council notes), for the priority sync to pass a copy on
 --
 -- A check never raises for bad input and never changes the payload. It returns
 --   { ok = false, code = "E_PAYLOAD", message = "..." }   a top-level field is wrong: keep the current night
@@ -377,6 +379,60 @@ function Night.merge(held, result, importedAt)
     roster = result.roster, bosses = bosses, priorities = priorities, removed = removed, skipped = #result.skipped,
     importedAt = importedAt,
   }, d
+end
+
+-- Writing a night (spec draft 6, ADDON-004) ---------------------------------------------------------------------------------
+--
+-- The priority sync passes on the copy as it was pasted. When a guildmate may not see the council notes (core/PriorityView.AUDIENCE
+-- "notes-officers"), it passes a copy written again without them: from the rows that passed the checks, in the canonical order
+-- of the spec, so it reads exactly as the Raid Desk's would. Fields this build does not know are not written.
+
+local LINE_SHAPE = Json.object({ "k", "name", "text", "awarded", "done" })
+local PRIORITY_SHAPE = Json.object({ "id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines" },
+  { lines = Json.listOf(LINE_SHAPE) })
+Night.SHAPE = Json.object({ "schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "priorities" }, {
+  scope = Json.object({ "zones" }, { zones = Json.listOf(nil) }),
+  raid = Json.object({ "id", "date", "name", "size" }),
+  known = Json.listOf(Json.object({ "id", "rev" })),
+  roster = Json.listOf(Json.object({ "k", "id", "name", "surname", "class", "role", "main", "locked" })),
+  bosses = Json.listOf(Json.object({ "npcId", "name", "zoneId" })),
+  priorities = Json.listOf(PRIORITY_SHAPE),
+})
+
+-- A copy of `value` with only the fields `shape` has, all the way down (a list's items by the list's item shape).
+local function only(value, shape)
+  if type(value) ~= "table" or shape == nil then return value end
+  local out = {}
+  if shape.kind == "list" then
+    for i = 1, #value do out[i] = only(value[i], shape.items) end
+    return out
+  end
+  for _, name in ipairs(shape.fields) do
+    if value[name] ~= nil then out[name] = only(value[name], shape.children[name]) end
+  end
+  return out
+end
+
+-- The night string for a model (a table with the fields of section 5.1), in canonical order.
+function Night.encode(model)
+  return Envelope.write("night", Json.encode(only(model, Night.SHAPE), Night.SHAPE))
+end
+
+-- The night string again from Night.check's answer: the header, and only the rows that passed (the raid only when it did).
+-- options.notes = false leaves out every priority's council note (its note lines stay: they are part of the order).
+function Night.write(result, options)
+  options = options or {}
+  local m = result.model
+  local model = {
+    schema = m.schema, id = m.id, at = m.at, by = m.by, phase = m.phase, scope = m.scope, raid = result.raid,
+    known = #result.known > 0 and result.known or nil, roster = result.roster,
+    bosses = #result.bosses > 0 and result.bosses or nil, priorities = result.priorities,
+  }
+  local copy = only(model, Night.SHAPE)
+  if options.notes == false then
+    for _, priority in ipairs(copy.priorities) do priority.note = nil end
+  end
+  return Envelope.write("night", Json.encode(copy, Night.SHAPE))
 end
 
 -- The summary --------------------------------------------------------------------------------------------------------

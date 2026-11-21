@@ -259,3 +259,27 @@ test("odd messages are ignored, never an error: another version, a broken part, 
   eq(holds(mirelle), nil)
   eq(#mirelle.sync.status(0), 2)
 end)
+
+test("with the audience set to notes for officers, a raider's copy comes without the council notes, an officer's with them", function()
+  local scene = guild({ audience = "notes-officers" })
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  local bram = scene.add("Bram Tollet")
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(20)
+  eq(holds(mirelle), SMALL_ID)
+  eq(holds(bram), SMALL_ID)
+  local function blade(mine)
+    for _, priority in ipairs(mine.db.night.priorities) do
+      if priority.id == "pr-blade" then return priority end
+    end
+  end
+  eq(blade(mirelle).note, nil)
+  eq(blade(bram).note, "Tanks first; then DPS, see |notes| in Discord")
+  is_true(string.find(mirelle.db.night.text, "Tanks first", 1, true) == nil)
+  -- no delivery to the raider carried a note
+  for _, delivery in ipairs(scene.world.delivered) do
+    if delivery.to == "Mirelle Dunmore" then is_true(string.find(delivery.text, "Tanks first", 1, true) == nil) end
+  end
+end)

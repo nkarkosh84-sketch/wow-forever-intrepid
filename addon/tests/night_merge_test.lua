@@ -200,3 +200,41 @@ test("without a held night the summary is what it was before draft 6", function(
   eq(Night.summary(result, SMALL_AT + 7200, nil, nil).text, Night.summary(result, SMALL_AT + 7200, nil).text)
   is_true(Night.summary(result, SMALL_AT + 7200, nil).text:find("Changes", 1, true) == nil)
 end)
+
+-- Writing a night (Night.encode, Night.write) ------------------------------------------------------------------------------
+
+test("Night.encode writes each good night fixture byte for byte from its model", function()
+  for _, name in ipairs({ "night-small", "night-empty", "night-scoped" }) do
+    local ok, model = Json.decode(read_file(FIXTURES .. name .. ".model.json"))
+    if not ok then error(model) end
+    eq(Night.encode(model), read_file(FIXTURES .. name .. ".j.txt"))
+  end
+end)
+
+test("Night.write gives the copy back as it was pasted, and without the council notes when asked", function()
+  for _, name in ipairs({ "night-small", "night-scoped" }) do
+    local text = read_file(FIXTURES .. name .. ".j.txt")
+    eq(Night.write(Night.read(text)), text)
+  end
+  local stripped = Night.read(Night.write(readFixture("night-small"), { notes = false }))
+  eq(stripped.ok, true)
+  eq(#stripped.rowErrors, 0)
+  eq(stripped.model.id, "n-7fq2kd91xw")
+  for _, priority in ipairs(stripped.priorities) do eq(priority.note, nil) end
+  -- the note lines are part of the order and stay
+  eq(stripped.priorities[1].lines[3].text, "any warlock who didn't get the cloak")
+  eq(#stripped.roster, 6)
+end)
+
+test("Night.write leaves out the rows that did not pass and fields this build does not know", function()
+  local result = smallWith(function(model)
+    model.priorities[2].lines[3] = { k = 99 } -- (the cloak is skipped)
+    model.priorities[1].future = "a newer Raid Desk's field"
+    model.extra = 5
+  end)
+  local again = Night.read(Night.write(result))
+  eq(again.ok, true)
+  eq(#again.priorities, 2)
+  eq(again.priorities[1].future, nil)
+  eq(again.model.extra, nil)
+end)
