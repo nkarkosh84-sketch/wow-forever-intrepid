@@ -62,11 +62,21 @@ describe('buildNight', () => {
     assert.deepEqual(buildNight({ ...base(), zones: [992] }).model.priorities.map((p) => p.id), ['pr-cloak', 'pr-typed'])
   })
 
+  it('says what the copy covers: the whole phase, or the zones it was narrowed to, sorted', () => {
+    assert.deepEqual(buildNight(base()).model.scope, {})
+    assert.deepEqual(buildNight({ ...base(), zones: [993, 991, 0] }).model.scope, { zones: [991, 993] })
+  })
+
+  it("sends each priority's revision, and none for one from before the Log or with a revision the addon would refuse", () => {
+    const priorities = [{ ...blade, rev: 4 }, { ...cloak, rev: 0 }, priority('pr-typed', 'Typed Ring', ['Orrin'], undefined, { rev: 2.5 })]
+    assert.deepEqual(buildNight({ ...base(), priorities }).model.priorities.map((p) => p.rev), [4, undefined, undefined])
+  })
+
   it('writes character lines, name-only lines and notes, with the awarded marks', () => {
     const { model } = buildNight(base())
     const [first, second, third] = model.priorities
     assert.deepEqual(first, {
-      id: 'pr-blade', item: 'Blade of Testing', itemId: 900001, encounter: 'Test Hold · Grimjaw', npcId: 990001, zoneId: 991, note: 'Tanks "first", then |DPS|',
+      id: 'pr-blade', rev: undefined, item: 'Blade of Testing', itemId: 900001, encounter: 'Test Hold · Grimjaw', npcId: 990001, zoneId: 991, note: 'Tanks "first", then |DPS|',
       lines: [{ k: 1, awarded: true }, { k: 2, awarded: undefined }, { text: 'any warlock', done: undefined }, { k: 1, awarded: undefined }, { text: 'done note', done: true }],
     })
     // A name the roster has becomes its character; one it does not have stays a name.
@@ -149,7 +159,7 @@ describe('copyForAddon', () => {
 
   it('makes an empty night when the phase has no priorities and there is no roster', () => {
     const result = copyForAddon({ id: 'n-empty00001', at: 1796862600, by: 'RaidDesk/2026.12.09', phase: 0, roster: [], priorities: [], awards: [] })
-    assert.equal(result.ok && result.text, 'IM1:night:j:113:{"schema":1,"id":"n-empty00001","at":1796862600,"by":"RaidDesk/2026.12.09","phase":0,"roster":[],"priorities":[]}:409d3f47')
+    assert.equal(result.ok && result.text, 'IM1:night:j:124:{"schema":1,"id":"n-empty00001","at":1796862600,"by":"RaidDesk/2026.12.09","phase":0,"scope":{},"roster":[],"priorities":[]}:de57cbab')
   })
 
   it('refuses a string over 100,000 characters and asks to narrow the zones', () => {

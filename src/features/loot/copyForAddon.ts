@@ -22,6 +22,9 @@
 // 10. A text over its limit, a blank required text or an id the spec refuses is sent as it is, with a warning: the addon then skips that row and says
 //     so, which is better than a silently cut note or a changed name.
 // 11. Over 100,000 characters (section 11, the paste limit tested in the game) the string is refused, and the leader is asked to narrow the zones.
+// 12. Scope and revisions (draft 6, ADDON-004): `scope` says what the copy covers, `{}` for the whole phase or the sorted `zones` it was narrowed to, so
+//     the addon can merge it with an earlier copy (a priority missing from what the copy covers was removed). Each priority carries its `rev` (the
+//     app's revision, which every edit, reorder, hide and show raises), left out on a priority from before the Log began.
 
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
@@ -31,7 +34,7 @@ import { encodeNight, type NightBoss, type NightKnown, type NightLine, type Nigh
 // Structural types, so Node runs the tests directly. PlayerRecord, PriorityRecord, AwardRecord, RaidRecord (guildApi.ts) and LootTableCapture
 // (shared/game/lootTables.ts) satisfy them.
 type Player = { id: string; name: string; surname?: string; className: string; role?: string; mainId?: string }
-type Priority = { id: string; item: string; encounter: string; rankedPlayers: string[]; rankedIds?: string[]; councilNote: string; itemId?: number; zoneId?: number; npcId?: number; phaseNo?: number; carriedFrom?: string; hidden?: true }
+type Priority = { id: string; item: string; encounter: string; rankedPlayers: string[]; rankedIds?: string[]; councilNote: string; itemId?: number; zoneId?: number; npcId?: number; phaseNo?: number; carriedFrom?: string; rev?: number; hidden?: true }
 type Award = { id?: string; priorityId?: string; item: string; recipient: string; recipientId?: string; awardedAt?: string; createdAt?: unknown; phaseNo?: number; status?: unknown; sourceKind?: string; sourceId?: string; sourceRev?: number }
 type Raid = { id: string; date: string; name: string; size: 10 | 20 | 40 }
 type Table = { zoneId: number; sources: readonly { npcId: number; name: string }[] }
@@ -76,6 +79,7 @@ export const codePoints = (text: string) => [...text].length
 const isBlank = (text: string) => text.replace(/^ +| +$/g, '') === ''
 const present = (text: string | undefined) => (text === undefined || isBlank(text) ? undefined : text)
 const gameId = (value: number | undefined) => (isGameId(value) ? value : undefined)
+const revision = (value: number | undefined) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined)
 
 /** A new id for a night string: `n-` and twelve random letters and digits. */
 export function newNightId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
@@ -153,6 +157,7 @@ export function buildNight(input: NightInput): NightResult {
     if (lines.length > NIGHT_LIMITS.lines) warnings.push(`${label} has more than ${NIGHT_LIMITS.lines} lines; the addon will skip it.`)
     return {
       id: priority.id,
+      rev: revision(priority.rev),
       item: priority.item,
       itemId: gameId(priority.itemId),
       encounter: priority.encounter === '' ? undefined : priority.encounter,
@@ -200,12 +205,16 @@ export function buildNight(input: NightInput): NightResult {
     }
   }
 
+  // Scope (choice 12).
+  const scope = zones === undefined ? {} : { zones: [...zones].filter(isGameId).sort((a, b) => a - b) }
+
   const model: NightModel = {
     schema: 1,
     id: input.id,
     at: input.at,
     by: input.by,
     phase: input.phase,
+    scope,
     raid,
     known: knownList.length > 0 ? knownList : undefined,
     roster,

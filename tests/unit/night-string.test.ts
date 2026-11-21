@@ -24,7 +24,7 @@ const withName = (name: string, note?: string): NightModel => ({
 const SAFE = /^[\x20-\x7b\x7d\x7e]*$/
 
 describe('encodeNight and the fixtures', () => {
-  for (const name of ['night-small', 'night-empty']) {
+  for (const name of ['night-small', 'night-empty', 'night-scoped']) {
     it(`writes ${name}.j.txt byte for byte from its model`, () => {
       assert.equal(encodeNight(model(name)), fixture(`${name}.j.txt`))
     })

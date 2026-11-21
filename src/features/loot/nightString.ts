@@ -5,16 +5,19 @@
 
 export type NightRaid = { id: string; date: string; name?: string; size?: 10 | 20 | 40 }
 export type NightKnown = { id: string; rev: number }
+/** What a copy covers (draft 6): every shown priority of the phase (no zones), or only these zones plus the priorities with no zone. */
+export type NightScope = { zones?: number[] }
 export type NightPlayer = { k: number; id: string; name: string; surname?: string; class?: string; role?: string; main?: number; locked?: true }
 export type NightBoss = { npcId: number; name: string; zoneId?: number }
 export type NightLine = { k: number; awarded?: true } | { name: string; awarded?: true } | { text: string; done?: true }
-export type NightPriority = { id: string; item: string; itemId?: number; encounter?: string; npcId?: number; zoneId?: number; note?: string; lines: NightLine[] }
+export type NightPriority = { id: string; rev?: number; item: string; itemId?: number; encounter?: string; npcId?: number; zoneId?: number; note?: string; lines: NightLine[] }
 export type NightModel = {
   schema: 1
   id: string
   at: number
   by: string
   phase: number
+  scope?: NightScope
   raid?: NightRaid
   known?: NightKnown[]
   roster: NightPlayer[]
@@ -23,12 +26,13 @@ export type NightModel = {
 }
 
 // The canonical field order of every object (the tables of section 5.1; addon/tools/exchange_fixtures.py has the same lists).
-const NIGHT = ['schema', 'id', 'at', 'by', 'phase', 'raid', 'known', 'roster', 'bosses', 'priorities']
+const NIGHT = ['schema', 'id', 'at', 'by', 'phase', 'scope', 'raid', 'known', 'roster', 'bosses', 'priorities']
+const SCOPE = ['zones']
 const RAID = ['id', 'date', 'name', 'size']
 const KNOWN = ['id', 'rev']
 const PLAYER = ['k', 'id', 'name', 'surname', 'class', 'role', 'main', 'locked']
 const BOSS = ['npcId', 'name', 'zoneId']
-const PRIORITY = ['id', 'item', 'itemId', 'encounter', 'npcId', 'zoneId', 'note', 'lines']
+const PRIORITY = ['id', 'rev', 'item', 'itemId', 'encounter', 'npcId', 'zoneId', 'note', 'lines']
 const LINE = ['k', 'name', 'text', 'awarded', 'done']
 
 type Plain = { [key: string]: unknown }
@@ -51,6 +55,7 @@ function ordered(value: object, fields: readonly string[], where: string): Plain
 /** The model with every object's fields in canonical order. */
 export function canonicalNight(model: NightModel): Plain {
   const out = ordered(model, NIGHT, 'night')
+  if (model.scope) out.scope = ordered(model.scope, SCOPE, 'scope')
   if (model.raid) out.raid = ordered(model.raid, RAID, 'raid')
   if (model.known) out.known = model.known.map((entry, index) => ordered(entry, KNOWN, `known[${index}]`))
   out.roster = model.roster.map((player, index) => ordered(player, PLAYER, `roster[${index}]`))
