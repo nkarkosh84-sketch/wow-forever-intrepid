@@ -73,6 +73,17 @@ return function(story)
   game.fire(window.parts.importButton, "OnClick")
   story.snap("After Import: the box is empty, the message says what happened, and the night in the addon is the new one")
 
+  -- A later copy of the same night (zone 991 only, spec draft 6) over the one the addon has: what it changes, before Import
+  window, game = open({ clock = AT + 2 * 3600 })
+  do
+    local ns = {}
+    for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
+    local held = ns.Night.merge(nil, ns.Night.read(fixture("night-small.j.txt")), AT)
+    window.update({ current = "Night of 2026-12-09, copied 2 hours ago: 6 players, 3 priorities.", held = held })
+  end
+  paste(window, game, fixture("night-scoped.j.txt"))
+  story.snap("A later copy of the same night: what it changes (new, changed, removed) before Import; it is merged, not replacing")
+
   window, game = open({ density = "roomy" })
   paste(window, game, fixture("night-small.j.txt"))
   story.snap("The same window roomy")
