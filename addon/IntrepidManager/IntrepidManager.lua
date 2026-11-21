@@ -114,7 +114,7 @@ end
 
 -- The view-model of the import window: the night the addon has, and whether a session blocks a new one.
 local function importModel()
-  return { current = getExchange().nightText(), sessionOpen = council ~= nil and council.sessionOpen() }
+  return { current = getExchange().nightText(), held = getExchange().night(), sessionOpen = council ~= nil and council.sessionOpen() }
 end
 
 -- The awards this client saw in other loot masters' sessions (core/Seen), for the loot history: a raider's history is these.

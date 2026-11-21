@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **A new copy of the night is merged into the one the addon has** (build 0.0.41, ADDON-004 as proposed: the guild's priorities in every addon, step A; spec draft 6).
+  - The Raid Desk's Copy for addon now says what it covers (the whole phase, or some zones) and carries each priority's revision. Importing a copy of the same phase as the night the addon has no longer throws the old one away: the copy's priorities replace the addon's, a priority the copy covers but no longer holds is removed (hidden or deleted on the Raid Desk), and priorities of zones the copy does not cover stay.
+  - **Import says what changed** before you press it, and again after: "Changes: 1 new (...), 1 changed (...), 1 removed (...)." or "No changes.", and "Kept: 4 priorities of zones this copy does not cover." A copy older than the night you have only warns. A copy of another phase replaces the night, as before.
+  - The import window's message box has two more lines for that.
+  - Older Raid Desk copies (without the new fields) count as covering the whole phase, which is what they held; older addons read the new copies as before.
+  - Not tried in the game yet. No new files: `/reload` is enough after 0.0.40.
+
 - **Fixes to the group loot test, from its review** (build 0.0.40, ADDON-005 as proposed). Only `/im rolltest` and `/im msgtest guild` changed; no new files, so `/reload` is enough after 0.0.39.
   - **`/im rolltest off` now stops answers the arm already scheduled.** Before, a roll that started while armed was still answered after the delay, and a delayed armed answer could follow a typed one on the same roll. Now an armed answer goes out only while that same arm lasts and nothing answered the roll meanwhile; the record says why one was not sent. The arm also stops when the 10 minutes are up (not only at the next roll), at a loading screen, and when you leave the group.
   - **A won item's trade time is read from every bag slot.** Before, the bag list the loot master's queue uses was read, which stops at 60 items, so in full bags the won item could be missed and a missing item was reported as "no trade line". The report now says "not found in the bags", "not bound", "bound, no trade line" or the minutes left.

@@ -2,7 +2,7 @@
 ## Title: Intrepid Manager
 ## Notes: Loot manager for the Intrepid guild. Works with the Raid Desk web app.
 ## Author: Intrepid
-## Version: 0.0.40
+## Version: 0.0.41
 ## SavedVariables: IntrepidManagerDB
 ## OptionalDeps: ForeverDungeonJournal
 

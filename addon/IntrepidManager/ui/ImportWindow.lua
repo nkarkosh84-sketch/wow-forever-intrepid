@@ -10,6 +10,7 @@
 --   vm = {
 --     current     = "Night of 2026-12-08, copied 2 days ago: 58 players, 87 priorities.",  -- the night the addon has now, or nil
 --     sessionOpen = false,                                                                 -- a loot session is open
+--     held        = <the night the addon has now (db.night), or nil>, so the summary says what the copy changes in it
 --   }
 --
 -- The callback (called in pcall):
@@ -30,7 +31,7 @@ ns.UI.ImportWindow = ImportWindow
 
 local NAME = "IntrepidManagerImport"
 local DEBOUNCE = 0.3 -- seconds after the last change before the string is read
-local STATUS_LINES = 6
+local STATUS_LINES = 8 -- the summary, what the copy changes, and the warnings
 local SMALL, LARGE = 70, 90 -- button widths: Clear and Close, Import
 
 local PLACEHOLDER = "Paste here."
@@ -150,7 +151,7 @@ function ImportWindow.new(kit, callbacks, deps)
     note({ event = "read", chars = #text, ms = started and clock and (clock() - started) or nil, ok = result.ok, code = result.code })
     evaluated = { text = text, result = result }
     if result.ok then
-      local info = Night.summary(result, now(), today())
+      local info = Night.summary(result, now(), today(), vm.held)
       local careful = #info.warnings > 0 or info.skipped > 0 or #result.problems > 0
       setStatus(careful and colors.warn or colors.good, info.text)
     else

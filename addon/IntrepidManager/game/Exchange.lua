@@ -1,7 +1,9 @@
 -- Intrepid Manager: the exchange with the Raid Desk (docs/spec/exchange-v0.md). It keeps the night the loot master imported and the
 -- awards the loot sessions make, in the saved variables, and builds the awards string for the export window.
 --
--- The night (section 5): what the Raid Desk's "Copy for addon" made, as ns.Night.read accepted it. A new import replaces it.
+-- The night (section 5): what the Raid Desk's "Copy for addon" made, as ns.Night.read accepted it. A new import of the same phase is
+-- merged into it (ns.Night.merge: the copy's priorities replace the night's, and what the copy does not cover stays); one of another
+-- phase replaces it.
 -- The awards (section 6): one record for each award the loot master makes, in the shape of the spec, written as the session goes:
 -- assigned when the item is awarded, received when the trade went through, removed (a new revision) when the award is taken
 -- back. An award is never changed in recipient or item: that is a removal and a new award with a new id. The ids are made from the
@@ -310,13 +312,10 @@ function Exchange.new(context)
       return { ok = false, message = "That string does not read as a night." }
     end
     local at = now()
-    db.night = {
-      id = result.model.id, at = result.model.at, by = result.model.by, phase = result.model.phase, raid = result.raid,
-      known = result.known, roster = result.roster, bosses = result.bosses, priorities = result.priorities,
-      skipped = #result.skipped, importedAt = at,
-    }
+    local held = db.night
+    local info = Night.summary(result, at, nil, held)
+    db.night = Night.merge(held, result, at)
     indexNight()
-    local info = Night.summary(result, at, nil)
     return { ok = true, message = "Imported. " .. info.text }
   end
 

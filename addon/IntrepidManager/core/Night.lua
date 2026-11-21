@@ -5,6 +5,10 @@
 -- Night.check(model)                 the content checks on a decoded payload (Envelope.read's `model`)
 -- Night.summary(result, now, today)  the facts and the line shown before Import (spec 5.3, step 3)
 -- Night.ago(seconds)                 "just now", "35 minutes ago", "2 hours ago", "3 days ago"
+-- Night.diff(held, result)           what a copy changes in the night the addon has (draft 6, ADDON-004), or nil
+-- Night.merge(held, result, at)      the night to keep after Import: the copy, plus what the addon had outside its scope
+-- Night.covers(scope, row)           whether a priority or a boss is inside what a copy covers
+-- Night.signature(priority, byK)     a priority's content as one string, its lines by roster id
 --
 -- A check never raises for bad input and never changes the payload. It returns
 --   { ok = false, code = "E_PAYLOAD", message = "..." }   a top-level field is wrong: keep the current night
@@ -43,6 +47,16 @@ local function headerProblem(m)
     end
   end
   if m.bosses ~= nil and not Json.isList(m.bosses) then return "bosses" end
+  if m.scope ~= nil then
+    if not isObject(m.scope) then return "scope" end
+    local zones = m.scope.zones
+    if zones ~= nil then
+      if not Json.isList(zones) then return "scope" end
+      for _, zone in ipairs(zones) do
+        if not isGameId(zone) then return "scope" end
+      end
+    end
+  end
   return nil
 end
 
@@ -87,6 +101,7 @@ end
 -- Why a priority is wrong (its id is checked apart), or nil. One bad line skips the whole priority: showing it
 -- without that line would tell the council a wrong order.
 local function priorityProblem(p, validKs)
+  if p.rev ~= nil and not (isInteger(p.rev) and p.rev >= 1) then return "rev is not a whole number from 1" end
   if not isText(p.item, 120, true) then return "item is missing, blank or too long" end
   if p.itemId ~= nil and not isGameId(p.itemId) then return "itemId is not a valid id" end
   if not isText(p.encounter, 120, false) then return "encounter is too long" end
@@ -204,6 +219,166 @@ function Night.read(text)
   return Night.check(read.model)
 end
 
+-- Merging copies (spec draft 6, ADDON-004) ------------------------------------------------------------------------------
+--
+-- A copy says what it covers (`scope`): the whole phase, or only some zones (and every priority with no zone). A copy of the
+-- same phase as the night the addon has is merged into it: the copy's priorities replace the addon's, a priority the copy
+-- covers but does not hold was removed (hidden or deleted on the Raid Desk), and the addon's priorities outside what the
+-- copy covers stay, their lines renumbered to the copy's roster. A copy of another phase replaces the night. A copy from a
+-- Raid Desk before draft 6 has no scope and covers the whole phase, which is what it held. The roster, the raid, `known` and
+-- the header always come from the copy. Each priority keeps `from`, the time of the copy that brought it, and the night
+-- keeps `removed` (id -> the time of the copy that removed it), so that the sync (ADDON-004, step B) can tell which of two
+-- addons has the newer row.
+
+-- Whether a priority or a boss (anything with an optional zoneId) is inside what a copy covers.
+function Night.covers(scope, row)
+  if type(scope) ~= "table" or type(scope.zones) ~= "table" then return true end
+  if row.zoneId == nil then return true end
+  for _, zone in ipairs(scope.zones) do
+    if zone == row.zoneId then return true end
+  end
+  return false
+end
+
+local function rosterByK(roster)
+  local byK = {}
+  for _, p in ipairs(roster or {}) do
+    if type(p) == "table" and p.k ~= nil then byK[p.k] = p end
+  end
+  return byK
+end
+
+local function fullName(p)
+  if type(p.surname) == "string" and string.find(p.surname, "[^ ]") then return p.name .. " " .. p.surname end
+  return p.name
+end
+
+-- A priority's content as one string, with its character lines by roster id, so the same priority in two copies whose
+-- rosters are numbered differently compares equal. `rev` is left out: an award changes the marks and not the revision.
+function Night.signature(priority, byK)
+  local parts = {
+    tostring(priority.item), tostring(priority.itemId), tostring(priority.encounter), tostring(priority.npcId),
+    tostring(priority.zoneId), tostring(priority.note),
+  }
+  for _, line in ipairs(priority.lines or {}) do
+    local who
+    if line.k ~= nil then
+      local p = byK[line.k]
+      who = "k" .. (p and tostring(p.id) or "?")
+    elseif line.name ~= nil then
+      who = "n" .. tostring(line.name)
+    else
+      who = "t" .. tostring(line.text)
+    end
+    parts[#parts + 1] = who .. (line.awarded and "+a" or "") .. (line.done and "+d" or "")
+  end
+  return table.concat(parts, "\31")
+end
+
+-- What a copy (result: Night.check's answer) changes in the night the addon has (held: the stored night). nil when there
+-- is nothing to compare with (no night) or the copy is of another phase: then it replaces the night. Else
+--   { added, changed, removed, kept = { priority, ... }, skipped = n, unchanged = n, older = true or false }
+-- added and changed are the copy's rows; removed and kept the held ones (kept: outside what the copy covers). skipped: held
+-- priorities the copy holds but could not read (they are in result.skipped already, and are not kept). older: the copy was
+-- made before the night the addon has.
+function Night.diff(held, result)
+  if type(held) ~= "table" or held.phase ~= result.model.phase then return nil end
+  local scope = result.model.scope
+  local heldByK = rosterByK(held.roster)
+  local heldById, inCopy, unread = {}, {}, {}
+  for _, p in ipairs(held.priorities or {}) do heldById[p.id] = p end
+  for _, row in ipairs(result.skipped) do unread[row.name] = true end
+  local d = {
+    added = {}, changed = {}, removed = {}, kept = {}, skipped = 0, unchanged = 0,
+    older = type(held.at) == "number" and result.model.at < held.at,
+  }
+  for _, p in ipairs(result.priorities) do
+    inCopy[p.id] = true
+    local before = heldById[p.id]
+    if not before then
+      d.added[#d.added + 1] = p
+    elseif Night.signature(before, heldByK) ~= Night.signature(p, result.byK) then
+      d.changed[#d.changed + 1] = p
+    else
+      d.unchanged = d.unchanged + 1
+    end
+  end
+  for _, p in ipairs(held.priorities or {}) do
+    if not inCopy[p.id] then
+      if unread[p.id] then
+        d.skipped = d.skipped + 1
+      elseif Night.covers(scope, p) then
+        d.removed[#d.removed + 1] = p
+      else
+        d.kept[#d.kept + 1] = p
+      end
+    end
+  end
+  return d
+end
+
+-- A held priority with its character lines renumbered to the copy's roster (kOfId: roster id -> k). A character who left
+-- the roster becomes a name-only line with their full name, as the Raid Desk writes one. nil when a line names a k the
+-- held roster does not have (the night was changed by hand): the priority is not kept rather than shown with a wrong line.
+local function renumber(p, heldByK, kOfId)
+  local copy = {}
+  for key, value in pairs(p) do copy[key] = value end
+  local lines = Json.list()
+  for _, line in ipairs(p.lines or {}) do
+    if line.k ~= nil then
+      local who = heldByK[line.k]
+      if not who then return nil end
+      local k = kOfId[who.id]
+      if k then
+        lines[#lines + 1] = { k = k, awarded = line.awarded }
+      else
+        lines[#lines + 1] = { name = fullName(who), awarded = line.awarded }
+      end
+    else
+      lines[#lines + 1] = line
+    end
+  end
+  copy.lines = lines
+  return copy
+end
+
+-- The night to keep after Import (the shape of db.night), and Night.diff's answer (nil when the copy replaced the night).
+function Night.merge(held, result, importedAt)
+  local m = result.model
+  local d = Night.diff(held, result)
+  local priorities, bosses, npcs, removed = Json.list(), Json.list(), {}, {}
+  for _, p in ipairs(result.priorities) do
+    p.from = m.at
+    priorities[#priorities + 1] = p
+  end
+  for _, b in ipairs(result.bosses) do
+    npcs[b.npcId] = true
+    bosses[#bosses + 1] = b
+  end
+  if d then
+    local heldByK, kOfId = rosterByK(held.roster), {}
+    for _, p in ipairs(result.roster) do kOfId[p.id] = p.k end
+    for _, p in ipairs(d.kept) do
+      local kept = renumber(p, heldByK, kOfId)
+      if kept then priorities[#priorities + 1] = kept end
+    end
+    for _, b in ipairs(held.bosses or {}) do
+      if type(b) == "table" and b.npcId ~= nil and not npcs[b.npcId] and not Night.covers(m.scope, b) then
+        npcs[b.npcId] = true
+        bosses[#bosses + 1] = b
+      end
+    end
+    for id, at in pairs(type(held.removed) == "table" and held.removed or {}) do removed[id] = at end
+    for _, p in ipairs(d.removed) do removed[p.id] = m.at end
+  end
+  for _, p in ipairs(priorities) do removed[p.id] = nil end
+  return {
+    id = m.id, at = m.at, by = m.by, phase = m.phase, scope = m.scope, raid = result.raid, known = result.known,
+    roster = result.roster, bosses = bosses, priorities = priorities, removed = removed, skipped = #result.skipped,
+    importedAt = importedAt,
+  }, d
+end
+
 -- The summary --------------------------------------------------------------------------------------------------------
 
 local function count(n, one, many)
@@ -234,14 +409,18 @@ local MAX_SKIPPED_SHOWN = 3
 --   "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities. 1 priority skipped: Cloak of Many Commas
 --    (line 4: unknown player)."
 -- `now` is the server time in seconds; `today` is the loot master's local date as YYYY-MM-DD (nil: no date warning).
--- Returns { players, priorities, skipped, age, otherDay, old, warnings = { text, ... }, text }. The text is ready for
--- the game: names from the string are cut short and their pipes doubled.
-function Night.summary(result, now, today)
+-- `held`: the night the addon has (db.night), or nil; with one, the summary also says what the copy changes in it
+-- (Night.diff): "Changes: 1 new (Ring of the Second Copy), 1 changed (Blade of the Fixture), 1 removed (Cloak of Many
+-- Commas...)." and "Kept: 4 priorities of zones this copy does not cover.", or "No changes." When the copy is of another
+-- phase it says so, and when it was made before the night the addon has, it warns.
+-- Returns { players, priorities, skipped, age, otherDay, old, older, changes (Night.diff's answer or nil), warnings =
+-- { text, ... }, text }. The text is ready for the game: names from the string are cut short and their pipes doubled.
+function Night.summary(result, now, today, held)
   local m = result.model
   local age = now - m.at
   local info = {
     players = #result.roster, priorities = #result.priorities, skipped = #result.skipped, age = age,
-    otherDay = false, old = false, warnings = {},
+    otherDay = false, old = false, older = false, warnings = {},
   }
 
   local sentences = {}
@@ -257,6 +436,34 @@ function Night.summary(result, now, today)
     end
     local more = info.skipped > MAX_SKIPPED_SHOWN and (" and " .. (info.skipped - MAX_SKIPPED_SHOWN) .. " more") or ""
     sentences[#sentences + 1] = count(info.skipped, "priority", "priorities") .. " skipped: " .. table.concat(shown, "; ") .. more .. "."
+  end
+
+  if type(held) == "table" then
+    local d = Night.diff(held, result)
+    info.changes = d
+    if not d then
+      sentences[#sentences + 1] = "It replaces the night you have, which is for another phase."
+    else
+      local parts = {}
+      local function list(rows, word)
+        if #rows == 0 then return end
+        local shown = {}
+        for position = 1, math.min(#rows, MAX_SKIPPED_SHOWN) do shown[#shown + 1] = Check.display(rows[position].item, 40) end
+        local more = #rows > MAX_SKIPPED_SHOWN and (" and " .. (#rows - MAX_SKIPPED_SHOWN) .. " more") or ""
+        parts[#parts + 1] = string.format("%.0f", #rows) .. " " .. word .. " (" .. table.concat(shown, "; ") .. more .. ")"
+      end
+      list(d.added, "new")
+      list(d.changed, "changed")
+      list(d.removed, "removed")
+      sentences[#sentences + 1] = #parts > 0 and ("Changes: " .. table.concat(parts, ", ") .. ".") or "No changes."
+      if #d.kept > 0 then
+        sentences[#sentences + 1] = "Kept: " .. count(#d.kept, "priority", "priorities") .. " of zones this copy does not cover."
+      end
+      if d.older then
+        info.older = true
+        info.warnings[#info.warnings + 1] = "This copy is older than the night you have (copied " .. ago(math.max(0, now - held.at)) .. ")."
+      end
+    end
   end
 
   local ignored = {}

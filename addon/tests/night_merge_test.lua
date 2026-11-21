@@ -1,0 +1,202 @@
+-- Merging copies of the night (IntrepidManager/core/Night.lua, spec draft 6, ADDON-004): what a copy changes in the night the
+-- addon has, and what is kept. The two copies are the shared fixtures night-small (the first copy) and night-scoped (a later
+-- copy of zone 991 only, with a new player who renumbers the roster). Invented names only. See AGENTS.md.
+local ns = load_core({}, "Crc32", "Json", "Envelope", "Ids", "Check", "Night")
+local Night, Json = ns.Night, ns.Json
+
+local FIXTURES = SPEC .. "fixtures/"
+local SMALL_AT, SCOPED_AT = 1796862600, 1796866200
+
+local function readFixture(name)
+  local result = Night.read(read_file(FIXTURES .. name .. ".j.txt"))
+  if not result.ok then error(name .. " does not read: " .. tostring(result.message), 2) end
+  return result
+end
+
+-- night-small with `change` applied to its model first, read as the addon reads a string.
+local function smallWith(change)
+  local ok, model = Json.decode(read_file(FIXTURES .. "night-small.model.json"))
+  if not ok then error(model) end
+  change(model)
+  local result = Night.check(model)
+  if not result.ok then error(result.message, 2) end
+  return result
+end
+
+local function held(result) return (Night.merge(nil, result, SMALL_AT + 60)) end
+
+local function ids(rows)
+  local out = {}
+  for index, row in ipairs(rows) do out[index] = row.id end
+  return out
+end
+
+local function byId(night, id)
+  for _, p in ipairs(night.priorities) do
+    if p.id == id then return p end
+  end
+  return nil
+end
+
+-- A priority of zone 992, which night-scoped does not cover, naming Zoe (k 4 in night-small, k 5 in night-scoped) and a
+-- player who is in night-small only; and a boss of that zone.
+local function withZone992(model)
+  model.roster[#model.roster + 1] = { k = 7, id = "AbCdEfGhIjKlMnOpQr09", name = "Ves", surname = "Tallow" }
+  model.priorities[#model.priorities + 1] = {
+    id = "pr-belt", item = "Belt of the Other Wing", itemId = 900004, zoneId = 992,
+    lines = Json.list({ { k = 4 }, { k = 7, awarded = true }, { text = "then anyone" } }),
+  }
+  model.bosses[#model.bosses + 1] = { npcId = 990005, name = "Warden of the Other Wing", zoneId = 992 }
+end
+
+test("the scoped copy reads with its scope and each priority's revision", function()
+  local result = readFixture("night-scoped")
+  eq(#result.rowErrors, 0)
+  deep_eq(result.model.scope.zones, { 991 })
+  eq(result.priorities[1].rev, 3)
+  eq(result.priorities[2].rev, 1)
+end)
+
+test("Night.covers: no scope or no zones is the whole phase; with zones, those zones and every priority with no zone", function()
+  is_true(Night.covers(nil, { zoneId = 992 }))
+  is_true(Night.covers({}, { zoneId = 992 }))
+  is_true(Night.covers({ zones = { 991 } }, { zoneId = 991 }))
+  is_true(Night.covers({ zones = { 991 } }, {}))
+  eq(Night.covers({ zones = { 991 } }, { zoneId = 992 }), false)
+  eq(Night.covers({ zones = {} }, { zoneId = 991 }), false)
+end)
+
+test("the same priority in two copies with differently numbered rosters has the same signature", function()
+  local small, scoped = readFixture("night-small"), readFixture("night-scoped")
+  local typedSmall, typedScoped = small.priorities[3], scoped.priorities[3]
+  eq(typedSmall.id, "pr-typed")
+  eq(Night.signature(typedSmall, small.byK), Night.signature(typedScoped, scoped.byK))
+  -- the blade's lines changed order: Mirelle before Jorren
+  local bladeSmall, bladeScoped = small.priorities[1], scoped.priorities[1]
+  is_true(Night.signature(bladeSmall, small.byK) ~= Night.signature(bladeScoped, scoped.byK))
+end)
+
+test("the diff of a later copy: one new, one changed, one removed inside its zone, the rest unchanged", function()
+  local d = Night.diff(held(readFixture("night-small")), readFixture("night-scoped"))
+  deep_eq(ids(d.added), { "pr-ring" })
+  deep_eq(ids(d.changed), { "pr-blade" })
+  deep_eq(ids(d.removed), { "pr-cloak" })
+  deep_eq(ids(d.kept), {})
+  eq(d.unchanged, 1)
+  eq(d.skipped, 0)
+  eq(d.older, false)
+end)
+
+test("a merge keeps the copy's rows, takes the roster, raid and known from it, and remembers what was removed", function()
+  local night, d = Night.merge(held(readFixture("night-small")), readFixture("night-scoped"), SCOPED_AT + 60)
+  is_true(d ~= nil)
+  eq(night.id, "n-8hr3le02yz")
+  eq(night.at, SCOPED_AT)
+  eq(night.phase, 1)
+  deep_eq(night.scope.zones, { 991 })
+  eq(#night.roster, 7)
+  eq(#night.known, 3)
+  eq(night.raid.id, "raid-1209")
+  deep_eq(ids(night.priorities), { "pr-blade", "pr-ring", "pr-typed" })
+  for _, p in ipairs(night.priorities) do eq(p.from, SCOPED_AT) end
+  deep_eq(night.removed, { ["pr-cloak"] = SCOPED_AT })
+  eq(night.importedAt, SCOPED_AT + 60)
+end)
+
+test("priorities outside the copy's zones stay, their lines renumbered, and a player who left becomes a name", function()
+  local before = held(smallWith(withZone992))
+  local night, d = Night.merge(before, readFixture("night-scoped"), SCOPED_AT)
+  deep_eq(ids(d.kept), { "pr-belt" })
+  deep_eq(ids(night.priorities), { "pr-blade", "pr-ring", "pr-typed", "pr-belt" })
+  local belt = byId(night, "pr-belt")
+  eq(belt.from, SMALL_AT)
+  deep_eq(belt.lines[1], { k = 5 })
+  deep_eq(belt.lines[2], { name = "Ves Tallow", awarded = true })
+  deep_eq(belt.lines[3], { text = "then anyone" })
+  -- the held night is not changed
+  deep_eq(byId(before, "pr-belt").lines[1], { k = 4 })
+  -- the boss of the kept zone stays; the copy's bosses come first
+  local npcs = {}
+  for index, b in ipairs(night.bosses) do npcs[index] = b.npcId end
+  deep_eq(npcs, { 990001, 990002, 990005 })
+end)
+
+test("the kept priority's renumbered lines check as the copy's roster says", function()
+  local night = Night.merge(held(smallWith(withZone992)), readFixture("night-scoped"), SCOPED_AT)
+  local byK = {}
+  for _, p in ipairs(night.roster) do byK[p.k] = p end
+  local belt = byId(night, "pr-belt")
+  eq(byK[belt.lines[1].k].name, "Zo\195\171")
+end)
+
+test("a copy with no scope (a Raid Desk before draft 6) covers the whole phase: nothing else is kept", function()
+  local copy = readFixture("night-scoped")
+  copy.model.scope = nil
+  local night, d = Night.merge(held(smallWith(withZone992)), copy, SCOPED_AT)
+  deep_eq(ids(d.removed), { "pr-cloak", "pr-belt" })
+  deep_eq(ids(night.priorities), { "pr-blade", "pr-ring", "pr-typed" })
+  local npcs = {}
+  for index, b in ipairs(night.bosses) do npcs[index] = b.npcId end
+  deep_eq(npcs, { 990001, 990002 })
+end)
+
+test("a copy of another phase replaces the night, with no diff and no removed list", function()
+  local copy = readFixture("night-scoped")
+  copy.model.phase = 2
+  local night, d = Night.merge(held(smallWith(withZone992)), copy, SCOPED_AT)
+  eq(d, nil)
+  eq(night.phase, 2)
+  deep_eq(ids(night.priorities), { "pr-blade", "pr-ring", "pr-typed" })
+  deep_eq(night.removed, {})
+end)
+
+test("a priority that comes back is no longer counted as removed", function()
+  local first = Night.merge(held(readFixture("night-small")), readFixture("night-scoped"), SCOPED_AT)
+  eq(first.removed["pr-cloak"], SCOPED_AT)
+  local again = readFixture("night-small")
+  again.model.at = SCOPED_AT + 600
+  local night = Night.merge(first, again, SCOPED_AT + 700)
+  eq(night.removed["pr-cloak"], nil)
+  eq(night.removed["pr-ring"], SCOPED_AT + 600)
+end)
+
+test("a priority the copy holds but could not read is skipped, neither removed nor kept", function()
+  local cloak = smallWith(function(model) model.priorities[2].lines[3] = { k = 99 } end)
+  eq(cloak.skipped[1].name, "pr-cloak")
+  local d = Night.diff(held(readFixture("night-small")), cloak)
+  deep_eq(ids(d.removed), {})
+  eq(d.skipped, 1)
+end)
+
+test("the summary says what changed and what is kept", function()
+  local text = Night.summary(readFixture("night-scoped"), SCOPED_AT + 600, nil, held(smallWith(withZone992))).text
+  eq(text, "Night of 2026-12-09, copied 10 minutes ago: 7 players, 3 priorities. Changes: 1 new (Ring of the Second Copy), "
+    .. "1 changed (Blade of the Fixture), 1 removed (Cloak of Many Commas, Semicolons; and 10...). Kept: 1 priority of zones this "
+    .. "copy does not cover.")
+end)
+
+test("the summary of the same copy again says there are no changes", function()
+  local scoped = readFixture("night-scoped")
+  local before = Night.merge(nil, readFixture("night-scoped"), SCOPED_AT)
+  local info = Night.summary(scoped, SCOPED_AT + 60, nil, before)
+  is_true(info.text:find("No changes.", 1, true) ~= nil)
+  eq(info.older, false)
+end)
+
+test("the summary warns about a copy older than the night the addon has, and says when another phase replaces it", function()
+  local newer = Night.merge(nil, readFixture("night-scoped"), SCOPED_AT)
+  local info = Night.summary(readFixture("night-small"), SCOPED_AT + 60, nil, newer)
+  eq(info.older, true)
+  is_true(info.text:find("This copy is older than the night you have (copied 1 minute ago).", 1, true) ~= nil)
+  local other = readFixture("night-small")
+  other.model.phase = 2
+  local replaced = Night.summary(other, SCOPED_AT + 60, nil, newer)
+  is_true(replaced.text:find("It replaces the night you have, which is for another phase.", 1, true) ~= nil)
+  eq(replaced.changes, nil)
+end)
+
+test("without a held night the summary is what it was before draft 6", function()
+  local result = readFixture("night-small")
+  eq(Night.summary(result, SMALL_AT + 7200, nil, nil).text, Night.summary(result, SMALL_AT + 7200, nil).text)
+  is_true(Night.summary(result, SMALL_AT + 7200, nil).text:find("Changes", 1, true) == nil)
+end)

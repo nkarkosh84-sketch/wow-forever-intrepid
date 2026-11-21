@@ -69,6 +69,19 @@ test("the night is kept as it was accepted and told in a sentence, and a new one
   eq(db.night.id, "n-another")
 end)
 
+test("a later copy of the same phase is merged into the night: Import says what it changed, and what it removed is remembered", function()
+  local exchange, db = engine()
+  eq(exchange.importNight(Night.read(read_file(SPEC .. "fixtures/night-small.j.txt"))).ok, true)
+  local answer = exchange.importNight(Night.read(read_file(SPEC .. "fixtures/night-scoped.j.txt")))
+  eq(answer.ok, true)
+  is_true(answer.message:find("Changes: 1 new (Ring of the Second Copy), 1 changed (Blade of the Fixture), 1 removed", 1, true) ~= nil)
+  eq(db.night.id, "n-8hr3le02yz")
+  eq(#db.night.priorities, 3)
+  eq(db.night.priorities[1].from, 1796866200)
+  eq(db.night.removed["pr-cloak"], 1796866200)
+  is_true(exchange.nightText():find("7 players, 3 priorities", 1, true) ~= nil)
+end)
+
 test("a string that did not read, or an open session, keeps the night the addon has", function()
   local exchange, db, _, result = imported()
   local before = db.night
