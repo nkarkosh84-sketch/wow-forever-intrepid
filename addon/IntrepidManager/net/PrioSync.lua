@@ -282,7 +282,9 @@ function PrioSync.new(context)
   local function onHello(fields, sender)
     local id, at = fields[3], tonumber(fields[4])
     if id == "" then id = nil end
-    heard[keyOf(sender)] = { name = sender, id = id, at = at, t = now() }
+    local key = keyOf(sender)
+    if not key or key == "" then return end
+    heard[key] = { name = sender, id = id, at = at, t = now() }
     local mine = held()
     if id and at and (not mine or at > mine.at) then
       -- newer than ours: ask for it, from an officer only

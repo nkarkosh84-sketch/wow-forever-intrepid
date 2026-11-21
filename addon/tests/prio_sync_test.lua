@@ -245,3 +245,17 @@ test("/im sync says which copy you hold and what the guildmates said", function(
   eq(lines[1], "Your copy of the priorities: " .. SMALL_ID .. ", copied 2 hours ago.")
   eq(lines[2], "Heard from 1 guildmates since login: 1 have yours, 0 an older copy, 0 a newer one, 0 none.")
 end)
+
+test("odd messages are ignored, never an error: another version, a broken part, a sender with no name", function()
+  local scene = guild()
+  local mirelle = scene.add("Mirelle Dunmore")
+  local sync = mirelle.sync
+  sync.onMessage("IMPrio1", "H~2~x~1", "GUILD", "Jorren Ashvale")
+  sync.onMessage("IMPrio1", "H~1~x~1", "GUILD", "")
+  sync.onMessage("IMPrio1", "D~1~x~1~1~abc", "WHISPER", "Jorren Ashvale")
+  sync.onMessage("IMPrio1", "W~1~", "WHISPER", "Jorren Ashvale")
+  sync.onMessage("OtherPrefix", "H~1~x~1", "GUILD", "Jorren Ashvale")
+  sync.onMessage("IMPrio1", nil, "GUILD", "Jorren Ashvale")
+  eq(holds(mirelle), nil)
+  eq(#mirelle.sync.status(0), 2)
+end)
