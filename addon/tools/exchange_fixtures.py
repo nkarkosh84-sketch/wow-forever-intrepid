@@ -26,12 +26,13 @@ ROOT = ADDON.parent                               # the repository root
 FIXTURES = ROOT / "docs" / "spec" / "fixtures"
 
 # Field order is the canonical order: producers write fields in this order, and fixtures compare byte for byte.
-NIGHT = ["schema", "id", "at", "by", "phase", "raid", "known", "roster", "bosses", "priorities"]
+NIGHT = ["schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "priorities"]
+SCOPE = ["zones"]
 RAID = ["id", "date", "name", "size"]
 KNOWN = ["id", "rev"]
 PLAYER = ["k", "id", "name", "surname", "class", "role", "main", "locked"]
 BOSS = ["npcId", "name", "zoneId"]
-PRIORITY = ["id", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
+PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
 LINE = ["k", "name", "text", "awarded", "done"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
 AWARD = ["id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
@@ -56,6 +57,8 @@ def canonical(kind, model):
     """The model with every object's fields in canonical order. Stops on a field the spec does not have."""
     if kind == "night":
         out = ordered(model, NIGHT, "night")
+        if "scope" in out:
+            out["scope"] = ordered(out["scope"], SCOPE, "scope")
         if "raid" in out:
             out["raid"] = ordered(out["raid"], RAID, "raid")
         if "known" in out:
@@ -298,6 +301,8 @@ def check_night(m):
     top_level(optional(m.get("known"), lambda v: isinstance(v, list) and all(
         isinstance(x, dict) and is_id(x.get("id")) and is_int(x.get("rev")) and x["rev"] >= 1 for x in v)), "known")
     top_level(optional(m.get("bosses"), lambda v: isinstance(v, list)), "bosses")
+    top_level(optional(m.get("scope"), lambda v: isinstance(v, dict) and optional(v.get("zones"), lambda z: isinstance(
+        z, list) and all(is_game_id(x) for x in z))), "scope")
     errors = []
 
     raid = m.get("raid")
@@ -348,7 +353,8 @@ def check_night(m):
     for index, p in enumerate(m["priorities"]):
         pid = p.get("id") if isinstance(p, dict) else None
         first = is_id(pid) and pid not in seen
-        ok = (first and is_text(p.get("item"), 120) and optional(p.get("itemId"), is_game_id)
+        ok = (first and optional(p.get("rev"), lambda r: is_int(r) and r >= 1)
+              and is_text(p.get("item"), 120) and optional(p.get("itemId"), is_game_id)
               and is_text(p.get("encounter"), 120, required=False)
               and optional(p.get("npcId"), is_game_id) and optional(p.get("zoneId"), is_game_id)
               and is_text(p.get("note"), 500, required=False) and isinstance(p.get("lines"), list)
@@ -953,6 +959,14 @@ def night_content_cases():
         ("known-entry-not-an-object", [put(["known", 1], 7)], PAYLOAD),
         ("bosses-not-a-list", [put(["bosses"], {})], PAYLOAD),
         ("bosses-missing", [drop(["bosses"])], []),
+        # The scope (draft 6): what the copy covers. A wrong one would make the addon remove priorities it should keep.
+        ("scope-whole-phase", [put(["scope"], {})], []),
+        ("scope-zones", [put(["scope"], {"zones": [991, 992]})], []),
+        ("scope-zones-empty", [put(["scope"], {"zones": []})], []),
+        ("scope-not-an-object", [put(["scope"], [991])], PAYLOAD),
+        ("scope-zones-not-a-list", [put(["scope"], {"zones": 991})], PAYLOAD),
+        ("scope-zone-invalid", [put(["scope"], {"zones": [991, 0]})], PAYLOAD),
+        ("scope-zone-text", [put(["scope"], {"zones": ["991"]})], PAYLOAD),
         # The raid: a wrong one is ignored and reported.
         ("raid-date-format", [put(["raid", "date"], "12/09/2026")], ["raid"]),
         ("raid-date-missing", [drop(["raid", "date"])], ["raid"]),
@@ -1023,6 +1037,10 @@ def night_content_cases():
         ("priority-itemid-given", [put(["priorities", 3, "itemId"], 900009)], []),
         ("priority-encounter-121", [put(["priorities", 3, "encounter"], long(121))], ["pr-typed"]),
         ("priority-npcid-zero", [put(["priorities", 3, "npcId"], 0)], ["pr-typed"]),
+        ("priority-rev-given", [put(["priorities", 3, "rev"], 4)], []),
+        ("priority-rev-zero", [put(["priorities", 3, "rev"], 0)], ["pr-typed"]),
+        ("priority-rev-fraction", [put(["priorities", 3, "rev"], 2.5)], ["pr-typed"]),
+        ("priority-rev-text", [put(["priorities", 3, "rev"], "4")], ["pr-typed"]),
         ("priority-zoneid-zero", [put(["priorities", 3, "zoneId"], 0)], ["pr-typed"]),
         ("priority-note-501", [put(["priorities", 3, "note"], long(501))], ["pr-typed"]),
         ("priority-note-500", [put(["priorities", 3, "note"], long(500))], []),
@@ -1172,7 +1190,7 @@ def content_answer(entry):
     return "OK", sorted(errors)
 
 
-GOOD = [("night", "night-small"), ("night", "night-empty"), ("awards", "awards-small"), ("drops", "drops-small")]
+GOOD = [("night", "night-small"), ("night", "night-empty"), ("night", "night-scoped"), ("awards", "awards-small"), ("drops", "drops-small")]
 
 
 def wanted_files():

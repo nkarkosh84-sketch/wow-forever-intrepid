@@ -1,6 +1,6 @@
 # Exchange strings, v0 (ADDON-001)
 
-Status: **draft 5, 2026-11-17** (ADDON-002, #193). Draft 5 adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
+Status: **draft 6, 2026-11-21** (ADDON-004, proposed). Draft 6 lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
 Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side (the importer and "Copy for addon") is not built.
 
@@ -186,6 +186,7 @@ Top level, in canonical order:
 | `at` | time | yes | When it was made. |
 | `by` | text | yes | The producer. |
 | `phase` | integer, 0 or more | yes | The app's phase number (`phaseNo`). Every priority in the string belongs to this phase. |
+| `scope` | object | no | What this copy covers (draft 6). `{}`: every shown priority of the phase. `{"zones": [991, 992]}`: only the priorities of those zones, plus every priority with no `zoneId`. `zones` is a list of game ids (it may be empty: then only the priorities with no zone). A `scope` that is not an object, or whose `zones` is not a list of game ids, is E_PAYLOAD. A string without `scope` (from a Raid Desk before draft 6) covers the whole phase. |
 | `raid` | object | no | The raid night: `id` (id), `date` (date), `name` (text, 120), `size` (10, 20 or 40). A `raid` that fails these checks is ignored and reported as the row error `raid`. |
 | `known` | list | no | The addon-made awards the app holds for this phase, removed ones included. Each entry is `{"id": …, "rev": …}`, with the `rev` the app last imported ([section 7](#7-awarded-marks)). |
 | `roster` | list | yes | Players, below. May be empty. |
@@ -214,6 +215,7 @@ A **priority**:
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `id` | id | yes | `PriorityRecord.id`. Exported awards carry it as `priority`. |
+| `rev` | integer, 1 or more | no | `PriorityRecord.rev` (draft 6): the app raises it at every edit, reorder, hide and show. None on a priority from before the Log began. An award changes the awarded marks without changing `rev`. |
 | `item` | text | yes | `PriorityRecord.item`. |
 | `itemId` | integer | no | Wowhead item id; none for a priority typed by hand. The addon uses it to find the priority when loot opens. |
 | `encounter` | text | no | `PriorityRecord.encounter` (may be empty in the app). |
@@ -229,7 +231,7 @@ A **line** is exactly one of:
 | Name only | `name`, `awarded` (optional) | A line that resolves to no roster character in the app (an old name, a deleted character). |
 | Note | `text`, `done` (optional) | An open note ("any warlock who didn't get the cloak"), or a finished one (`done`). |
 
-**What the app sends.** Only priorities of the current phase, never hidden ones. The app's rules refuse awards on any other priority, so sending one would invite an award that cannot be saved. The leader may narrow the list by zone, never widen it beyond that.
+**What the app sends.** Only priorities of the current phase, never hidden ones, with `scope` saying which of them (draft 6). The app's rules refuse awards on any other priority, so sending one would invite an award that cannot be saved. The leader may narrow the list by zone, never widen it beyond that.
 
 For each priority, the producer computes:
 - **The awarded marks**, the same way the award dialog does (`AwardModal.tsx`): `listingProgress(priority, every award of every phase including removed ones, priorityLookup(every priority including hidden ones), makeWho(the whole roster))`. Line *i* is `awarded` when `received[i]` is true.
@@ -237,7 +239,7 @@ For each priority, the producer computes:
 
 ### 5.2 Example
 
-From [fixtures/night-small.j.txt](fixtures/night-small.j.txt), shortened. Line breaks are added here for reading; the real string is one line, and the fixture is the authority.
+From [fixtures/night-small.j.txt](fixtures/night-small.j.txt), shortened. Line breaks are added here for reading; the real string is one line, and the fixture is the authority. [fixtures/night-scoped.j.txt](fixtures/night-scoped.j.txt) is a later copy of the same night (draft 6): it covers zone 991 only, carries each priority's `rev`, adds a player who renumbers the roster, changes one priority, adds one and leaves one out; the addon's merge tests import it over night-small.
 
 ```
 IM1:night:j:1687:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/2026.12.09","phase":1,
@@ -256,7 +258,16 @@ IM1:night:j:1687:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/
 1. Read it (section 1.1). On any E_ code, show the message and keep the current night.
 2. Check the rows (sections 2 and 5.1). **A priority with a bad line is skipped whole.** Showing it without that line would tell the council a wrong order.
 3. Show a summary and wait for **Import**. For example: "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities. 1 priority skipped: Cloak of Many Commas… (line 4: unknown player)." Add the age and date warnings of section 4.
-4. On Import, replace the previous night entirely (no merging). The addon's own awards live in its log, not in the night, and are not touched.
+4. On Import, a copy of another phase, or the first copy, replaces the night the addon has. A copy of the same phase is **merged** into it (draft 6):
+   - the copy's priorities replace the addon's ones with the same `id`, and the ones it adds are added;
+   - a priority of the addon's night that the copy covers (its `scope`) but does not hold was removed on the Raid Desk (hidden or deleted), and is removed;
+   - a priority the copy does not cover stays, with its character lines renumbered to the copy's roster (a character no longer on the roster becomes a name-only line with their full name);
+   - a priority the copy holds but could not read (a row error) is neither kept nor shown, as before;
+   - the header, `raid`, `known` and the roster come from the copy; bosses of the zones the copy does not cover stay.
+
+   Step 3's summary then says what the copy changes: "Changes: 1 new (Ring of the Second Copy), 1 changed (Blade of the Fixture), 1 removed (Cloak of Many Commas...). Kept: 4 priorities of zones this copy does not cover." A priority is changed when its content differs, its character lines compared by roster id (`rev` is not compared). A copy made before the night the addon has (an older `at`) only warns. The addon's own awards live in its log, not in the night, and are not touched.
+
+   A priority kept from an earlier copy keeps that copy's awarded marks; `known` is the newest copy's. The addon remembers, for each priority, the time of the copy that brought it, and for each removed one the time of the copy that removed it, so that addons passing priorities to each other (ADDON-004) can tell which row is newer.
 
 ## 6. The awards string (addon to app)
 
@@ -407,7 +418,7 @@ This format carries more than the first importer stores. `session`, `npcId` and 
 ## 9. Versioning
 
 - **Envelope version** (`IM1`): changes only if the envelope's syntax changes. Not expected.
-- **Schema** (`schema`, per kind): a reader accepts schemas up to the newest it knows, and refuses a newer one with E_SCHEMA.
+- **Schema** (`schema`, per kind): a reader accepts schemas up to the newest it knows, and refuses a newer one with E_SCHEMA. Draft 6's `scope` and `rev` are new optional fields of night schema 1: an older addon ignores them and replaces its night as before.
   - **No new schema** for a new optional field. Readers ignore what they do not know.
   - **A new schema** when a field changes meaning, a new field becomes required, or a field gets a new allowed value.
 - **Mixed versions.** The app reads every awards schema it ever accepted, so an old addon's export always imports. The addon reads the newest night schema and, while practical, the one before.
