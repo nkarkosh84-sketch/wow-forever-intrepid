@@ -283,3 +283,16 @@ test("with the audience set to notes for officers, a raider's copy comes without
     if delivery.to == "Mirelle Dunmore" then is_true(string.find(delivery.text, "Tanks first", 1, true) == nil) end
   end
 end)
+
+test("a part from someone not asked, or of another copy, changes nothing on the copy coming in", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(3.5) -- the hello came, Mirelle asked, no part yet
+  mirelle.sync.onMessage("IMPrio1", "D~1~" .. SMALL_ID .. "~1~999~garbage", "WHISPER", "Tobin Ashvale")
+  mirelle.sync.onMessage("IMPrio1", "D~1~n-other~1~999~garbage", "WHISPER", "Jorren Ashvale")
+  scene.world.advance(10)
+  eq(holds(mirelle), SMALL_ID)
+end)

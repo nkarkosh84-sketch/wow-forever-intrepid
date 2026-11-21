@@ -178,6 +178,7 @@ function PrioSync.new(context)
   -- Receiving a copy
   ---------------------------------------------------------------------------------------------------------------
 
+  local retrying = false -- one retry at a time, whatever came in meanwhile
   local function tryImport()
     if not waiting then return end
     local answer = context.import and context.import(waiting.text, waiting.result) or { ok = false }
@@ -187,8 +188,12 @@ function PrioSync.new(context)
       stats.received = stats.received + 1
       out("Priorities updated from " .. tostring(from) .. "'s addon. " .. tostring(answer.message or ""))
       self.imported()
-    else
-      after(PrioSync.RETRY, tryImport)
+    elseif not retrying then
+      retrying = true
+      after(PrioSync.RETRY, function()
+        retrying = false
+        tryImport()
+      end)
     end
   end
 
@@ -300,6 +305,7 @@ function PrioSync.new(context)
     if not key or key == "" then return end
     heard[key] = { name = sender, id = id, at = at, t = now() }
     local mine = held()
+    if waiting and at and waiting.result.model.at >= at then return end -- (it is here already, waiting for the session to end)
     if id and at and (not mine or at > mine.at) then
       -- newer than ours: ask for it, from an officer only
       if officer(sender) == true then ask(sender, id, at) end
@@ -332,10 +338,15 @@ function PrioSync.new(context)
       -- the part is the rest of the message: "~" may be in it
       local rest = string.match(text, "^D~[^~]*~[^~]*~[^~]*~[^~]*~(.*)$")
       fields[6] = rest
-      if incoming and incoming.total == nil then incoming.total = tonumber(fields[5]) end
-      if incoming and (tonumber(fields[5]) or 0) * 100 > PrioSync.MAX_TEXT then
-        incoming = nil
-        return
+      -- (only the copy asked for, from the one asked: the first part says how many parts there are)
+      if not (incoming and incoming.id == fields[3] and keyOf(incoming.from) == keyOf(sender)) then return end
+      if incoming.total == nil then
+        local total = tonumber(fields[5])
+        if not total or total < 1 or total * 100 > PrioSync.MAX_TEXT then
+          incoming = nil
+          return
+        end
+        incoming.total = total
       end
       onPart(fields, sender)
     end
