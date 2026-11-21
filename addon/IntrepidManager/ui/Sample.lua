@@ -310,3 +310,51 @@ end
 function Sample.council(rank)
   return { rank = rank or "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore", "Garrick Vole" } }
 end
+
+-- The Priorities tab on invented data (core/PriorityView's model): three encounters, eight items; the player is Mirelle Dunmore.
+function Sample.priorities()
+  local roster = Sample.roster(20)
+  local function player(i, extra)
+    local line = { kind = "player", text = roster[i].name, class = roster[i].class }
+    for key, value in pairs(extra or {}) do line[key] = value end
+    return line
+  end
+  local function item(id, name, lines, note)
+    local mine = false
+    for n, line in ipairs(lines) do
+      line.n = n
+      if line.me and not line.awarded then mine = true end
+    end
+    local nextLine
+    for n, line in ipairs(lines) do
+      if nextLine == nil and not line.awarded and not line.done then nextLine = n end
+    end
+    return { id = id, item = name, note = note, lines = lines, mine = mine, awarded = 0, next = nextLine }
+  end
+  local me = { me = true }
+  local groups = {
+    { title = "Grimtooth", items = {
+      item("pr-blade", "Blade of the Fixture", { player(1, { awarded = true }), player(2, me), player(3), { kind = "note", text = "any warlock who didn't get the cloak" }, player(1) },
+        "Tanks first; then DPS. Re-check the order after the second kill."),
+      item("pr-cloak", "Cloak of the Mock", { { kind = "name", text = "Garrick Vole", awarded = true }, player(5), player(7), player(9) }),
+      item("pr-gauntlets", "Gauntlets of Waiting", { player(4), player(6), player(8), player(10), player(12), player(14) }),
+    } },
+    { title = "Mordrek the Late", items = {
+      item("pr-boots", "Boots of the Hollow", { player(11), player(13) }),
+      item("pr-helm", "Helm of Specimens", { player(2, { me = true, awarded = true }), player(15), player(16) }, "Healers' tier piece; then by attendance."),
+      item("pr-ring", "Ring of Placeholders", { player(17), { kind = "note", text = "Paladins after the raid lead decides", done = true }, player(18) }),
+    } },
+    { title = "Trash", items = {
+      item("pr-belt", "Belt of the Long Corridor", { player(19), player(20) }),
+      item("pr-pattern", "Pattern: Sample Robe", { { kind = "note", text = "the guild's tailor" } }),
+    } },
+  }
+  local count, mine = 0, 0
+  for _, group in ipairs(groups) do
+    for _, entry in ipairs(group.items) do
+      count = count + 1
+      if entry.mine then mine = mine + 1 end
+    end
+  end
+  return { headline = "Copied 2 hours ago: " .. count .. " priorities.", view = { groups = groups, count = count, mine = mine } }
+end

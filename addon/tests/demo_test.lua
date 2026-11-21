@@ -447,7 +447,7 @@ test("/im window main shows the main window on invented data, its windows docked
   end
   eq(texts[1], "Garrick Vole")
   -- every tab, then the buttons that only talk
-  for i = 2, 5 do press(scene, main.parts.tabs[i].button) end
+  for i = 2, 6 do press(scene, main.parts.tabs[i].button) end
   eq(main.current(), "settings")
   eq(main.parts.settings.rankBox, nil) -- the council rank is fixed in the addon: no box, no Save
   press(scene, main.parts.answer)

@@ -131,11 +131,25 @@ local function getSeen()
 end
 
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
--- higher, or a session of their own. When the session cannot say, everything shows.
+-- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
+-- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision).
 local function audience()
   local ok, answer = pcall(function() return council and council.audience() end)
-  if ok and type(answer) == "table" then return answer end
-  return { lootMaster = true }
+  if not (ok and type(answer) == "table") then answer = { lootMaster = true, byRank = true } end
+  answer.priorities = ns.PriorityView.access(answer.byRank == true).see
+  return answer
+end
+
+-- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player.
+local function prioritiesModel()
+  local night = getExchange().night()
+  local access = ns.PriorityView.access(audience().byRank == true)
+  if not access.see then return { headline = "", view = { groups = {}, count = 0, mine = 0 } } end
+  local okName, me = pcall(GetUnitName, "player", true)
+  return {
+    headline = ns.PriorityView.headline(night, GetServerTime()),
+    view = ns.PriorityView.build(night, { notes = access.notes, me = okName and me or nil }),
+  }
 end
 
 -- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen and every practice award,
@@ -383,6 +397,7 @@ local function getCouncilWindows()
       group = function() windows.versions.update(session.versionsModel()) end,
     },
     deskModel = function() return deskModel() end,
+    prioritiesModel = function() return prioritiesModel() end,
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function() openExport() end,
     drops = function() runDrops("") end,

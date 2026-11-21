@@ -13,6 +13,7 @@ core\Names.lua
 core\Ids.lua
 core\Check.lua
 core\Night.lua
+core\PriorityView.lua
 core\Marks.lua
 core\Awards.lua
 core\Council.lua

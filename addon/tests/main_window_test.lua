@@ -37,6 +37,10 @@ local function setup(options)
       group = function() record("refresh group") docked.group.update(Sample.versions()) end,
     },
     deskModel = function() record("deskModel") return models.desk or Sample.desk() end,
+    prioritiesModel = function()
+      record("prioritiesModel")
+      return models.priorities or { headline = "No priorities in the addon yet.", view = { groups = {}, count = 0, mine = 0 } }
+    end,
     importNight = function() record("importNight") end,
     exportAwards = function() record("exportAwards") end,
     drops = function() record("drops") end,
@@ -93,12 +97,12 @@ local function called(scene, name)
   return n
 end
 
-test("the tabs and their sentences: five tabs in order, no line explaining any of them, and the Raid Desk's and the council's lines", function()
+test("the tabs and their sentences: six tabs in order, no line explaining any of them, and the Raid Desk's and the council's lines", function()
   local W = setup().ns.UI.MainWindow
   local titles, ids = {}, {}
   for i, spec in ipairs(W.TABS) do titles[i], ids[i] = spec.title, spec.id end
-  deep_eq(titles, { "Loot session", "History", "Raid Desk", "Group", "Settings" })
-  deep_eq(ids, { "session", "history", "desk", "group", "settings" })
+  deep_eq(titles, { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
+  deep_eq(ids, { "session", "history", "priorities", "desk", "group", "settings" })
   for _, spec in ipairs(W.TABS) do eq(spec.note, nil) end -- (the loot owner, 2026-11-16: no text that only explains)
   eq(W.nightLine({}), "No night has been imported yet.")
   eq(W.nightLine({ night = "Night of 2026-12-09, copied 2 hours ago: 58 players, 87 priorities." }),
@@ -122,7 +126,7 @@ test("the tabs and their sentences: five tabs in order, no line explaining any o
   eq(why, "Only the loot master votes: you are not in a guild.")
 end)
 
-test("built: one stock window called Intrepid Manager, closed, Escape closes it, five tabs along the bottom in order", function()
+test("built: one stock window called Intrepid Manager, closed, Escape closes it, six tabs along the bottom in order", function()
   local scene = setup()
   local frame = scene.main.frame
   eq(scene.game.env.IntrepidManagerMain, frame)
@@ -137,23 +141,26 @@ test("built: one stock window called Intrepid Manager, closed, Escape closes it,
     lefts[i] = entry.button:GetLeft()
     eq(scene.game.state(entry.button).points[1].point, "BOTTOMLEFT")
   end
-  deep_eq(labels, { "Loot session", "History", "Raid Desk", "Group", "Settings" })
+  deep_eq(labels, { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
   for i = 2, #lefts do is_true(lefts[i] > lefts[i - 1]) end
   -- (the tabs are made of kit parts: plain buttons, not the stock tab templates)
   eq(#scene.game.state(scene.parts.tabs[1].button).templates, 0)
   deep_eq(scene.errors, {})
 end)
 
-test("the window is as big as the largest page plus the tab bar; smaller pages sit top left", function()
+test("the window is as big as the largest page plus the tab bar, and wide enough for the bar; smaller pages sit top left", function()
   local scene = setup()
   local metrics = scene.main.metrics
   local historyBody = scene.game.state(scene.docked.history.window.frame)
   local panelBody = scene.game.state(scene.docked.session.frame)
-  eq(metrics.pageWidth, historyBody.width) -- the loot history is the widest and the tallest
+  -- the loot history is the tallest page; since the sixth tab (Priorities) the bar is wider than it: six tabs, the two buttons and
+  -- room for the line a button writes
+  is_true(metrics.pageWidth >= historyBody.width)
+  is_true(scene.game.state(scene.parts.message).width >= 200)
   eq(metrics.pageHeight, historyBody.height)
   is_true(panelBody.width < metrics.pageWidth)
   deep_eq({ scene.main.frame:GetSize() }, { metrics.width, metrics.height })
-  eq(metrics.width, historyBody.width + 10)
+  eq(metrics.width, metrics.pageWidth + 10)
   eq(metrics.height, metrics.top + historyBody.height + metrics.bar + 28)
   for _, entry in ipairs({ scene.docked.session.frame, scene.docked.history.window.frame, scene.docked.group.frame }) do
     local point = scene.game.state(entry).points[1]
@@ -200,15 +207,18 @@ test("a click on a tab shows its page, refreshes it with the data of now, marks 
   is_true(visible(scene, tab(scene, 2).edge))
   eq(visible(scene, tab(scene, 1).edge), false)
   press(scene, tab(scene, 3).button)
+  eq(scene.settings.mainTab, "priorities")
+  is_true(visible(scene, scene.parts.pages.priorities))
+  press(scene, tab(scene, 4).button)
   eq(scene.settings.mainTab, "desk")
   is_true(visible(scene, scene.parts.pages.desk))
   eq(called(scene, "deskModel"), 1)
-  press(scene, tab(scene, 4).button)
+  press(scene, tab(scene, 5).button)
   eq(scene.settings.mainTab, "group")
   eq(called(scene, "refresh group"), 1)
   eq(called(scene, "councilModel"), 1)
   is_true(visible(scene, scene.docked.group.frame))
-  press(scene, tab(scene, 5).button)
+  press(scene, tab(scene, 6).button)
   eq(scene.settings.mainTab, "settings")
   eq(called(scene, "settingsModel"), 1)
   press(scene, tab(scene, 1).button)
@@ -421,7 +431,7 @@ test("Settings: the minimap box, the key, the version and the typed commands; th
   -- picked again, the page shows what is saved now
   scene.minimapHidden = true
   press(scene, tab(scene, 1).button)
-  press(scene, tab(scene, 5).button)
+  press(scene, tab(scene, 6).button)
   eq(scene.game.state(settings.minimap).checked, false)
   deep_eq(scene.errors, {})
 end)
@@ -490,17 +500,18 @@ end)
 -- The x offset of a tab's button from the window's left (its BOTTOMLEFT anchor).
 local function tabX(scene, n) return scene.game.state(tab(scene, n).button).points[1].x end
 
-test("a raider sees History, Group and Settings side by side from the left; the window opens on History and keeps the tab picked", function()
+test("a raider sees History, Priorities, Group and Settings side by side from the left; the window opens on History and keeps the tab picked", function()
   local scene = setup({ audience = { lootMaster = false }, settings = { mainTab = "session" } })
   scene.main.open()
-  deep_eq(scene.main.shownTabs(), { "history", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "history", "priorities", "group", "settings" })
   eq(scene.main.current(), "history")
   eq(scene.settings.mainTab, "session") -- (a stand-in: the tab picked stays for when the loot master's tabs come back)
-  for _, n in ipairs({ 1, 3 }) do eq(visible(scene, tab(scene, n).button), false) end
+  for _, n in ipairs({ 1, 4 }) do eq(visible(scene, tab(scene, n).button), false) end
   local pad = scene.kit.m.pad
   eq(tabX(scene, 2), pad)
-  is_true(tabX(scene, 4) > tabX(scene, 2))
-  is_true(tabX(scene, 5) > tabX(scene, 4))
+  is_true(tabX(scene, 3) > tabX(scene, 2))
+  is_true(tabX(scene, 5) > tabX(scene, 3))
+  is_true(tabX(scene, 6) > tabX(scene, 5))
   is_true(visible(scene, scene.docked.history.window.frame))
   eq(visible(scene, scene.docked.session.frame), false)
   -- a tab of the loot master's that something asks for (a docked window opening itself) stays hidden: the window stays on History
@@ -508,7 +519,7 @@ test("a raider sees History, Group and Settings side by side from the left; the 
   eq(scene.main.current(), "history")
   eq(scene.settings.mainTab, "session")
   -- a raider's own pick is kept
-  press(scene, tab(scene, 4).button)
+  press(scene, tab(scene, 5).button)
   eq(scene.main.current(), "group")
   eq(scene.settings.mainTab, "group")
   is_true(visible(scene, scene.parts.answer))
@@ -516,25 +527,25 @@ test("a raider sees History, Group and Settings side by side from the left; the 
   deep_eq(scene.errors, {})
 end)
 
-test("a loot master sees all five tabs; when the audience changes, the tabs follow and the tab picked comes back", function()
+test("a loot master sees all six tabs; when the audience changes, the tabs follow and the tab picked comes back", function()
   local scene = setup({ audience = { lootMaster = true } })
   scene.main.open()
-  deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "desk", "group", "settings" })
   eq(scene.main.current(), "session")
   press(scene, tab(scene, 2).button)
-  press(scene, tab(scene, 3).button) -- Raid Desk
+  press(scene, tab(scene, 4).button) -- Raid Desk
   eq(scene.settings.mainTab, "desk")
   -- the rank is no longer there (another character, a demotion): the window moves to History, and Raid Desk is kept
   scene.audience = { lootMaster = false }
   scene.main.refreshTabs()
-  deep_eq(scene.main.shownTabs(), { "history", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "history", "priorities", "group", "settings" })
   eq(scene.main.current(), "history")
   is_true(visible(scene, scene.docked.history.window.frame))
   eq(scene.settings.mainTab, "desk")
   -- and back: Raid Desk again
   scene.audience = { lootMaster = true }
   scene.main.refreshTabs()
-  deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "desk", "group", "settings" })
   eq(scene.main.current(), "desk")
   eq(tabX(scene, 1), scene.kit.m.pad)
   deep_eq(scene.errors, {})
@@ -543,12 +554,16 @@ end)
 test("without the audience callback every tab shows (the sample windows); the tab lists in words", function()
   local scene = setup()
   scene.main.open()
-  deep_eq(scene.main.shownTabs(), { "session", "history", "desk", "group", "settings" })
+  deep_eq(scene.main.shownTabs(), { "session", "history", "priorities", "desk", "group", "settings" })
   eq(called(scene, "audience"), 0)
   local W = scene.ns.UI.MainWindow
-  eq(#W.visibleTabs({ lootMaster = false }), 3)
-  eq(#W.visibleTabs(nil), 5)
-  deep_eq({ W.visibleTabs({ lootMaster = false })[1].id, W.visibleTabs({ lootMaster = false })[3].id }, { "history", "settings" })
+  eq(#W.visibleTabs({ lootMaster = false }), 4)
+  eq(#W.visibleTabs(nil), 6)
+  deep_eq({ W.visibleTabs({ lootMaster = false })[1].id, W.visibleTabs({ lootMaster = false })[4].id }, { "history", "settings" })
+  -- who sees the guild's priorities (core/PriorityView.access): priorities = false hides the tab
+  local ids = {}
+  for i, spec in ipairs(W.visibleTabs({ lootMaster = false, priorities = false })) do ids[i] = spec.id end
+  deep_eq(ids, { "history", "group", "settings" })
 end)
 
 test("a raider's window holds together, compact and roomy", function()
@@ -561,4 +576,103 @@ test("a raider's window holds together, compact and roomy", function()
       if #problems > 0 then error(density .. ", tab " .. n .. ": " .. table.concat(problems, "; ")) end
     end
   end
+end)
+
+
+-- The Priorities tab's model as core/PriorityView builds it: two encounters, three items, the player (Mirelle Dunmore) on one.
+local PRIORITIES = {
+  headline = "Copied 2 hours ago: 3 priorities.",
+  view = {
+    count = 3, mine = 1,
+    groups = {
+      { title = "Grimtooth the Test Boss", items = {
+        { id = "pr-blade", item = "Blade of the Fixture", note = "Tanks first; then DPS, see |notes| in Discord", mine = true, awarded = 1, next = 2, lines = {
+          { n = 1, kind = "player", text = "Jorren Ashvale", class = "Warrior", awarded = true },
+          { n = 2, kind = "player", text = "Mirelle Dunmore", class = "Priest", me = true },
+          { n = 3, kind = "note", text = "any warlock who didn't get the cloak" },
+        } },
+        { id = "pr-ring", item = "Ring of the Second Copy", mine = false, awarded = 0, lines = {
+          { n = 1, kind = "name", text = "Garrick Vole" },
+        } },
+      } },
+      { title = "Trash", items = {
+        { id = "pr-typed", item = "Item Typed by Hand", mine = false, awarded = 0, lines = {} },
+      } },
+    },
+  },
+}
+
+local function shownTexts(scene, rows, field)
+  local out = {}
+  for _, entry in ipairs(rows) do
+    if visible(scene, entry.frame) then
+      local label = entry[field]
+      if field == "label" and entry.heading and visible(scene, entry.heading) then label = entry.heading end
+      out[#out + 1] = text(scene, label)
+    end
+  end
+  return out
+end
+
+test("Priorities: the items under their encounter, the first picked, its council note and its lines in order", function()
+  local scene = setup({ models = { priorities = PRIORITIES } })
+  scene.main.open("priorities")
+  local parts = scene.parts.priorities
+  eq(text(scene, parts.headline), "Copied 2 hours ago: 3 priorities.")
+  deep_eq(shownTexts(scene, parts.itemRows, "label"),
+    { "GRIMTOOTH THE TEST BOSS", "Blade of the Fixture", "Ring of the Second Copy", "TRASH", "Item Typed by Hand" })
+  eq(text(scene, parts.title), "Blade of the Fixture")
+  eq(text(scene, parts.note), "Tanks first; then DPS, see ||notes|| in Discord")
+  deep_eq(shownTexts(scene, parts.lineRows, "name"),
+    { "Jorren Ashvale (received)", "Mirelle Dunmore", "any warlock who didn't get the cloak" })
+  deep_eq(shownTexts(scene, parts.lineRows, "number"), { "1", "2", "3" })
+  -- the next line's place in gold (the Raid Desk's NEXT UP), the others muted
+  local gold, dim = scene.kit.colors.gold, scene.kit.colors.muted
+  deep_eq(scene.game.state(parts.lineRows[2].number).textColor, { gold[1], gold[2], gold[3] })
+  deep_eq(scene.game.state(parts.lineRows[3].number).textColor, { dim[1], dim[2], dim[3] })
+  -- the player's own line on the selected ground; an awarded line and a note in the muted color
+  local selected, muted = scene.kit.colors.selected, scene.kit.colors.muted
+  deep_eq(scene.game.state(parts.lineRows[2].ground).color, { selected[1], selected[2], selected[3], 1 })
+  deep_eq(scene.game.state(parts.lineRows[1].name).textColor, { muted[1], muted[2], muted[3] })
+  -- a click on another item shows its lines; a heading is no button
+  press(scene, parts.itemRows[3].frame)
+  eq(text(scene, parts.title), "Ring of the Second Copy")
+  eq(text(scene, parts.note), "")
+  deep_eq(shownTexts(scene, parts.lineRows, "name"), { "Garrick Vole" })
+  eq(scene.game.state(parts.itemRows[1].frame).mouse, false)
+  deep_eq(scene.errors, {})
+end)
+
+test("Priorities: Only mine keeps the items the player is on and has not received; the picked one follows", function()
+  local scene = setup({ models = { priorities = PRIORITIES } })
+  scene.main.open("priorities")
+  local parts = scene.parts.priorities
+  press(scene, parts.itemRows[3].frame)
+  parts.mine:SetChecked(true)
+  press(scene, parts.mine)
+  deep_eq(shownTexts(scene, parts.itemRows, "label"), { "GRIMTOOTH THE TEST BOSS", "Blade of the Fixture" })
+  eq(text(scene, parts.title), "Blade of the Fixture")
+  parts.mine:SetChecked(false)
+  press(scene, parts.mine)
+  eq(#shownTexts(scene, parts.itemRows, "label"), 5)
+  deep_eq(scene.errors, {})
+end)
+
+test("Priorities: with nothing in the addon the headline says so and the lists are empty", function()
+  local scene = setup()
+  scene.main.open("priorities")
+  local parts = scene.parts.priorities
+  eq(text(scene, parts.headline), "No priorities in the addon yet.")
+  deep_eq(shownTexts(scene, parts.itemRows, "label"), {})
+  eq(text(scene, parts.title), "")
+  parts.mine:SetChecked(true)
+  press(scene, parts.mine)
+  eq(text(scene, parts.itemsEmpty), "")
+  local mineOnly = setup({ models = { priorities = { headline = "x", view = { count = 1, mine = 0, groups = { { title = "T", items = {
+    { id = "p", item = "Other's", mine = false, lines = {} } } } } } } } })
+  mineOnly.main.open("priorities")
+  mineOnly.parts.priorities.mine:SetChecked(true)
+  press(mineOnly, mineOnly.parts.priorities.mine)
+  eq(text(mineOnly, mineOnly.parts.priorities.itemsEmpty), "You are on none of these lists.")
+  deep_eq(scene.errors, {})
 end)
