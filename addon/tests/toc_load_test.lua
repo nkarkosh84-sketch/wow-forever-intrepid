@@ -699,7 +699,7 @@ test("/im help prints the list of commands, with show and help in it", function(
   local game = loadWithMain()
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list)", 1, true) ~= nil)
   is_true(string.find(text, "/im selftest [label]", 1, true) ~= nil)
   is_true(string.find(text, "/im history [words or stats]", 1, true) ~= nil)
   eq(game.named.IntrepidManagerMain, nil) -- nothing was opened
@@ -953,7 +953,7 @@ end)
 -- The tab titles along the bottom of the main window, left to right.
 local function shownTabTitles(game)
   local list = {}
-  for _, title in ipairs({ "Loot session", "History", "Raid Desk", "Group", "Settings" }) do
+  for _, title in ipairs({ "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" }) do
     local button = tabButton(game, title)
     if button then list[#list + 1] = { title, button:GetLeft() } end
   end
@@ -963,17 +963,17 @@ local function shownTabTitles(game)
   return titles
 end
 
-test("a raider (a Member) gets History, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
+test("a raider (a Member) gets History, Priorities, Group and Settings: /im opens on History, and /im help lists only a raider's commands", function()
   local game = loadWithMain({ raider = true })
   game.say("")
   is_true(game.visible(game.named.IntrepidManagerMain))
-  deep_eq(shownTabTitles(game), { "History", "Group", "Settings" })
+  deep_eq(shownTabTitles(game), { "History", "Priorities", "Group", "Settings" })
   is_true(game.visible(game.named.IntrepidManagerHistory))
   eq(game.visible(game.named.IntrepidManagerLootSession), false)
   eq(buttonWith(game, "Export"), nil) -- the loot history's Export is the loot master's
   game.say("help")
   local text = game.output()
-  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words]", 1, true) ~= nil)
+  is_true(string.find(text, "Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)", 1, true) ~= nil)
   for _, word in ipairs({ "/im session", "/im award", "/im export", "/im import", "/im selftest", "/im drops" }) do
     eq(string.find(text, word, 1, true), nil)
   end
@@ -981,17 +981,17 @@ test("a raider (a Member) gets History, Group and Settings: /im opens on History
   deep_eq(game.audit(), {})
 end)
 
-test("an Officer gets all five tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
+test("an Officer gets all six tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()
   local officer = loadWithMain()
   officer.say("")
-  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Raid Desk", "Group", "Settings" })
+  deep_eq(shownTabTitles(officer), { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
   officer.say("help")
   is_true(string.find(officer.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
   local raider = loadWithMain({ raider = true })
   raider.say("")
-  deep_eq(shownTabTitles(raider), { "History", "Group", "Settings" })
+  deep_eq(shownTabTitles(raider), { "History", "Priorities", "Group", "Settings" })
   raider.say("session add |cffa335ee|Hitem:401::::::::70:::::|h[Crown of the Fallen]|h|r")
-  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Raid Desk", "Group", "Settings" })
+  deep_eq(shownTabTitles(raider), { "Loot session", "History", "Priorities", "Raid Desk", "Group", "Settings" })
   raider.say("help")
   is_true(string.find(raider.output(), "/im session [add, bags, start, results, end or decided]", 1, true) ~= nil)
   eq(string.find(raider.output(), "error", 1, true), nil)

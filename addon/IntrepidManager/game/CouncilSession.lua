@@ -974,6 +974,18 @@ function CouncilSession.new(context)
     return { lootMaster = byRank or own, byRank = byRank, session = own, rank = rank }
   end
 
+  -- Whether the guild member `name` (a full name, as the game gives a message's sender) has the council's guild rank or higher
+  -- (Officer Alt and up): true or false, or nil when the game cannot say (not in a guild, the rank's name unknown, the name not on
+  -- the guild roster). The priority sync (net/PrioSync) takes copies only from them.
+  function self.atCouncilRank(name)
+    local guild, ranks, byKey = guildRanks({})
+    if not guild then return nil end
+    local threshold = Votes.threshold(ranks, councilRank())
+    local index = byKey[playerKey(name)]
+    if threshold == nil or index == nil then return nil end
+    return index <= threshold
+  end
+
   -- The guild told something (the player's rank, the roster): hooks.onAudience(audience) when what the windows show changes.
   local lastLootMaster
   function self.checkAudience()

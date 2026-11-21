@@ -239,6 +239,9 @@ end
 
 -- /im session [add, bags, bag, list, remove, start, results, end, decided], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
 -- session (game/CouncilSession.lua). Every client listens for offers from the moment the addon loads (see ADDON_LOADED below).
+local getSync -- (below: the priority sync, told of every import)
+local councilWindows -- the windows of the loot session and the main window (below)
+
 local function getCouncil()
   if not council then
     IntrepidManagerDB = IntrepidManagerDB or {}
@@ -247,6 +250,36 @@ local function getCouncil()
     })
   end
   return council
+end
+
+-- The priority sync (net/PrioSync.lua, ADDON-004 as proposed): the copy of the night this addon holds goes to the guildmates who hold
+-- an older one, and a newer one an officer holds comes in, by addon messages. The copy's text (the night string as it was pasted or
+-- came in) is kept with the night, so it can be passed on. /im sync says what it knows.
+local prioSync
+local function keepText(text)
+  if type(IntrepidManagerDB) == "table" and type(IntrepidManagerDB.night) == "table" then IntrepidManagerDB.night.text = text end
+end
+function getSync()
+  if not prioSync then
+    prioSync = ns.Net.PrioSync.new({
+      out = out,
+      held = function()
+        local night = IntrepidManagerDB and IntrepidManagerDB.night
+        if type(night) ~= "table" then return nil end
+        return { id = night.id, at = night.at, text = night.text }
+      end,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      import = function(text, result)
+        local answer = getExchange().importNight(result)
+        if answer.ok then
+          keepText(text)
+          if councilWindows then pcall(councilWindows.main.repaint) end
+        end
+        return answer
+      end,
+    })
+  end
+  return prioSync
 end
 
 -- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
@@ -357,7 +390,7 @@ end
 -- The main window has a tab for each part of the addon: the loot master's session panel, the loot history and the version list are
 -- docked in its tabs (they open the main window on their tab), while the import, export, drops, answer, voting, bag picker and confirm
 -- windows stay windows of their own, and so does the question at the start of a session (what its awards are filed under).
-local councilWindows
+-- (councilWindows is declared above the priority sync, which repaints the main window when a copy comes in)
 local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
 local runDrops, deskModel, openExport, setMinimapShown -- (below)
 -- The main window is new in 0.0.29 and not seen in the game yet. If the game refuses something in it, it is replaced by this stand-in:
@@ -462,8 +495,12 @@ local function getCouncilWindows()
   })
   -- The night from the Raid Desk, and the awards back to it (docs/spec/exchange-v0.md). The import window shows the new night at once.
   windows.import = ns.UI.ImportWindow.new(kit, {
-    import = function(_, result)
+    import = function(text, result)
       local answer = getExchange().importNight(result)
+      if answer.ok then
+        keepText(text)
+        pcall(function() getSync().imported() end) -- (the guild hears of the new copy)
+      end
       windows.import.update(importModel())
       windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
       return answer
@@ -809,12 +846,12 @@ end
 -- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
 -- a raider uses; the others still work.
 local function raiderHelpText()
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)"
 end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send]"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -880,6 +917,14 @@ local function handle(input)
     getMsgTest().command(argument)
   elseif command == "rolltest" then
     getRollTest().command(argument)
+  elseif command == "sync" then
+    if argument == "send" then
+      local sync = getSync()
+      sync.imported()
+      out("the guild hears in a few seconds which copy of the priorities you hold.")
+    else
+      for _, line in ipairs(getSync().status(GetServerTime())) do out(line) end
+    end
   elseif command == "loot" then
     getLoot().command(argument)
   elseif command == "session" then
@@ -960,5 +1005,7 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
       wireCouncilWindows()
     end)
     if not councilOk then out("the council session could not start listening: " .. tostring(councilErr)) end
+    local syncOk, syncErr = pcall(function() getSync().listen() end)
+    if not syncOk then out("the priority sync could not start listening: " .. tostring(syncErr)) end
   end
 end)

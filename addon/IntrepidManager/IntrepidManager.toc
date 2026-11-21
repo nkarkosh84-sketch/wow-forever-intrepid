@@ -29,6 +29,7 @@ game\LootWindow.lua
 net\CouncilWire.lua
 net\Outbox.lua
 net\MsgTest.lua
+net\PrioSync.lua
 game\Bags.lua
 game\Trade.lua
 game\Exchange.lua
