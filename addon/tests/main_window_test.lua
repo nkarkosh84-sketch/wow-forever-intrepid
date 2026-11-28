@@ -643,6 +643,23 @@ test("Priorities: the items under their encounter, the first picked, its council
   deep_eq(scene.errors, {})
 end)
 
+test("Priorities: a \"|\" typed on the Raid Desk shows as typed in an encounter, an item and a line, never as a game code", function()
+  local scene = setup({ models = { priorities = { headline = "Copied 2 hours ago: 1 priority.", view = { count = 1, mine = 0, groups = {
+    { title = "Boss |notes|", items = {
+      { id = "pr-pipe", item = "Blade |Hitem|h", mine = false, awarded = 1, lines = {
+        { n = 1, kind = "note", text = "see |notes| in Discord" },
+        { n = 2, kind = "name", text = "Garrick |cffff0000Vole", awarded = true },
+      } },
+    } },
+  } } } } })
+  scene.main.open("priorities")
+  local parts = scene.parts.priorities
+  deep_eq(shownTexts(scene, parts.itemRows, "label"), { "BOSS ||NOTES||", "Blade ||Hitem||h" })
+  eq(text(scene, parts.title), "Blade ||Hitem||h")
+  deep_eq(shownTexts(scene, parts.lineRows, "name"), { "see ||notes|| in Discord", "Garrick ||cffff0000Vole (received)" })
+  deep_eq(scene.errors, {})
+end)
+
 test("Priorities: Only mine keeps the items the player is on and has not received; the picked one follows", function()
   local scene = setup({ models = { priorities = PRIORITIES } })
   scene.main.open("priorities")

@@ -444,14 +444,15 @@ function MainWindow.new(kit, callbacks, options)
         entry.frame:Show()
         entry.item = row.item
         if row.heading then
-          entry.heading:SetText(kit.fit(string.upper(row.heading), textWidth))
+          -- (Raid Desk text: cut, and every "|" doubled so the game shows it as typed; upper case first, so "|n" stays as typed)
+          entry.heading:SetText(kit.fitAround("", string.upper(row.heading), "", textWidth))
           entry.heading:Show()
           entry.label:SetText("")
           entry.picked:Hide()
           entry.frame:EnableMouse(false)
         else
           entry.heading:Hide()
-          entry.label:SetText(kit.fit(row.item.item, textWidth))
+          entry.label:SetText(kit.fitAround("", row.item.item, "", textWidth))
           local color = row.item.mine and colors.good or colors.text
           entry.label:SetTextColor(color[1], color[2], color[3])
           entry.picked:SetShown(item ~= nil and row.item.id == item.id)
@@ -468,7 +469,7 @@ function MainWindow.new(kit, callbacks, options)
       local any = (view.count or 0) > 0
       itemsEmpty:SetText(#rows == 0 and any and mineOnly and "You are on none of these lists." or "")
 
-      title:SetText(item and kit.fit(item.item, rightWidth) or "")
+      title:SetText(item and kit.fitAround("", item.item, "", rightWidth) or "")
       note:SetText(item and item.note and (string.gsub(item.note, "|", "||")) or "")
       local lineCount = item and #item.lines or 0
       for i = 1, lineCount do
@@ -478,9 +479,9 @@ function MainWindow.new(kit, callbacks, options)
         -- the next line in gold, as the Raid Desk's TOP PICK or NEXT UP
         local numberColor = row.n == item.next and colors.gold or colors.muted
         entry.number:SetTextColor(numberColor[1], numberColor[2], numberColor[3])
-        local text = row.text
-        if row.awarded then text = text .. " (received)" elseif row.done then text = text .. " (done)" end
-        entry.name:SetText(kit.fit(text, nameWidth))
+        local after = ""
+        if row.awarded then after = " (received)" elseif row.done then after = " (done)" end
+        entry.name:SetText(kit.fitAround("", row.text, after, nameWidth))
         local color = colors.text
         if row.kind == "note" or row.awarded or row.done then
           color = colors.muted

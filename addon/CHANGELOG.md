@@ -9,6 +9,7 @@
   - Typed answers (`/im rolltest pass`, `need`, `greed`, `transmog`, `confirm`) are unchanged: a key press is your own choice.
   - The stops as before: `/im rolltest off`, a loading screen, leaving the group, and the end of the 10 minutes.
   - Not tried in the game yet: whether the game keeps group members' GUIDs secret inside an instance during a fight. If it does, the arm stops with "the group could not be read" and the record says so.
+  - **The Priorities tab shows a "|" typed on the Raid Desk as typed**, in encounters, items, the picked item's name and its lines (it could break a line or draw a game code). A line's "(received)" or "(done)" is no longer cut off a long name.
 
 - **A new copy of the night is merged into the one the addon has** (build 0.0.41, ADDON-004 as proposed: the guild's priorities in every addon, step A; spec draft 6).
   - The Raid Desk's Copy for addon now says what it covers (the whole phase, or some zones) and carries each priority's revision. Importing a copy of the same phase as the night the addon has no longer throws the old one away: the copy's priorities replace the addon's, a priority the copy covers but no longer holds is removed (hidden or deleted on the Raid Desk), and priorities of zones the copy does not cover stay.
