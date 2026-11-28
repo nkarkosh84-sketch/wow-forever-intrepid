@@ -229,8 +229,9 @@ end
 -- copy covers stay, their lines renumbered to the copy's roster. A copy of another phase replaces the night. A copy from a
 -- Raid Desk before draft 6 has no scope and covers the whole phase, which is what it held. The roster, the raid, `known` and
 -- the header always come from the copy. Each priority keeps `from`, the time of the copy that brought it, and the night
--- keeps `removed` (id -> the time of the copy that removed it), so that the sync (ADDON-004, step B) can tell which of two
--- addons has the newer row.
+-- keeps `removed` (id -> the time of the copy that removed it), for a later sync that compares rows. The sync of ADDON-004
+-- step B (net/PrioSync) does not read them: it passes on the newest copy whole, which is right only while every copy covers
+-- the whole phase, as Copy for addon makes them today (docs/spec/exchange-v0.md, section 5.3).
 
 -- Whether a priority or a boss (anything with an optional zoneId) is inside what a copy covers.
 function Night.covers(scope, row)

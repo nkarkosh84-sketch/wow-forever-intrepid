@@ -267,7 +267,9 @@ IM1:night:j:1687:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/
 
    Step 3's summary then says what the copy changes: "Changes: 1 new (Ring of the Second Copy), 1 changed (Blade of the Fixture), 1 removed (Cloak of Many Commas...). Kept: 4 priorities of zones this copy does not cover." A priority is changed when its content differs, its character lines compared by roster id (`rev` is not compared). A copy made before the night the addon has (an older `at`) only warns. The addon's own awards live in its log, not in the night, and are not touched.
 
-   A priority kept from an earlier copy keeps that copy's awarded marks; `known` is the newest copy's. The addon remembers, for each priority, the time of the copy that brought it, and for each removed one the time of the copy that removed it, so that addons passing priorities to each other (ADDON-004) can tell which row is newer.
+   A priority kept from an earlier copy keeps that copy's awarded marks; `known` is the newest copy's. The addon remembers, for each priority, the time of the copy that brought it, and for each removed one the time of the copy that removed it, for a later sync that compares rows.
+
+   The priority sync of ADDON-004 step B (`net/PrioSync.lua`) does not use those times. It passes on the newest copy whole, as it was pasted, and compares copies by `at` only, so an addon that missed an earlier copy gets only the newest copy's priorities. That is right only while every copy covers the whole phase (`scope` `{}`), which is what Copy for addon makes today. Before the Raid Desk lets a leader narrow a copy by zone, the sync must pass on the merged night instead (or compare rows by those times).
 
 ## 6. The awards string (addon to app)
 
