@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Arm safeguards for the group loot test** (build 0.0.42, ADDON-005 as proposed; the loot owner's rule: the addon never passes or needs on loot outside the run it was armed for). Only `/im rolltest` changed; no new files, so `/reload` is enough after 0.0.41.
+  - **`/im rolltest arm` is taken only in a group, inside a dungeon or raid.** Solo, in the open world, or in a battleground or arena it says why in one line ("not armed: you are not in a group.") and arms nothing, so an arm typed alone can no longer answer the rolls of a group joined later. The record keeps the refusal (the reason and the kind of instance, never a name).
+  - **The arm remembers the group it was typed in** (its leader and members, in memory only; never saved) and **stops when the group changes**: a new leader (the leader left, or passed the lead), or anyone joining who was not in the group at the arm. Members leaving do not stop it. It also stops when you are no longer inside a dungeon or raid (seen at a zone change, without waiting for a loading screen), and when the group cannot be read. The chat says why ("disarmed: someone joined the group.").
+  - **The checks run again right before every armed answer**, and before the arm presses OK on the bind-on-pickup question, so a change the game sent no event for still stops it; answers the arm had scheduled are not sent after any of these stops.
+  - Typed answers (`/im rolltest pass`, `need`, `greed`, `transmog`, `confirm`) are unchanged: a key press is your own choice.
+  - The stops as before: `/im rolltest off`, a loading screen, leaving the group, and the end of the 10 minutes.
+  - Not tried in the game yet: whether the game keeps group members' GUIDs secret inside an instance during a fight. If it does, the arm stops with "the group could not be read" and the record says so.
+
 - **A new copy of the night is merged into the one the addon has** (build 0.0.41, ADDON-004 as proposed: the guild's priorities in every addon, step A; spec draft 6).
   - The Raid Desk's Copy for addon now says what it covers (the whole phase, or some zones) and carries each priority's revision. Importing a copy of the same phase as the night the addon has no longer throws the old one away: the copy's priorities replace the addon's, a priority the copy covers but no longer holds is removed (hidden or deleted on the Raid Desk), and priorities of zones the copy does not cover stay.
   - **Import says what changed** before you press it, and again after: "Changes: 1 new (...), 1 changed (...), 1 removed (...)." or "No changes.", and "Kept: 4 priorities of zones this copy does not cover." A copy older than the night you have only warns. A copy of another phase replaces the night, as before.

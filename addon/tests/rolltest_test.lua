@@ -10,9 +10,14 @@ local NAMES = { "Jorren Ashvale", "Mirelle Dunmore", "Bram Tollet" }
 local function link(id, name) return "|cff1eff00|Hitem:" .. id .. "::::::::70:::::|h[" .. name .. "]|h|r" end
 
 -- options: bop (the items bind on pickup), canNeed, canGreed, canTransmog (default true, true, false), raises (RollOnLoot raises it),
--- leader (default true), bags (5 bags of slots, each a C_Container item info table or nil, read by the real Bags.find; a slot's
--- `lines` are its tooltip lines), optout (the game's Pass on Loot at the start), active (the roll ids GetActiveLootRollIDs gives at
--- load: rolls open before a /reload)
+-- leader (the player leads the group; default true, else the second member does), raid (a raid group: raid1.. units instead of
+-- player and party1..; inside a raid instance), bags (5 bags of slots, each a C_Container item info table or nil, read by the real
+-- Bags.find; a slot's `lines` are its tooltip lines), optout (the game's Pass on Loot at the start), active (the roll ids
+-- GetActiveLootRollIDs gives at load: rolls open before a /reload)
+--
+-- The group: scene.members in roster order (the player first), each { guid, leader }, with invented GUIDs; scene.inGroup;
+-- scene.instance (what IsInInstance answers). Change them to change the group; scene.join, scene.leave and scene.lead also send
+-- GROUP_ROSTER_UPDATE, as the game does (scene.join(guid, true) does not: a change the game did not announce).
 local function setup(options)
   options = options or {}
   local game = UI.new()
@@ -44,12 +49,40 @@ local function setup(options)
   env.GetOptOutOfLoot = function() return scene.optout end
   env.SetOptOutOfLoot = function(value) scene.optout = value end
   env.GetLootThreshold = function() return 2 end
-  env.GetNumGroupMembers = function() return 3 end
-  env.IsInInstance = function() return true, "party" end
-  env.UnitIsGroupLeader = function() return options.leader ~= false end
-  env.UnitName = function(unit) if unit == "player" then return "Jorren" end end
   scene.inGroup = true
+  scene.raid = options.raid == true
+  scene.instance = { true, scene.raid and "raid" or "party" }
+  scene.members = {
+    { guid = "Player-0001-0000A001", leader = options.leader ~= false },
+    { guid = "Player-0001-0000A002", leader = options.leader == false },
+    { guid = "Player-0001-0000A003", leader = false },
+  }
+  -- The member a unit id stands for: player is the first; party1.. the others; in a raid, raid1.. all of them (the player too).
+  local function memberOf(unit)
+    if unit == "player" then return scene.members[1] end
+    if not scene.inGroup then return nil end
+    local index
+    if scene.raid then
+      index = tonumber(string.match(unit, "^raid(%d+)$"))
+    else
+      index = tonumber(string.match(unit, "^party(%d+)$"))
+      index = index and index + 1
+    end
+    return index and scene.members[index] or nil
+  end
+  env.GetNumGroupMembers = function() return scene.inGroup and #scene.members or 0 end
+  env.IsInInstance = function() return scene.instance[1], scene.instance[2] end
+  env.UnitGUID = function(unit)
+    local member = memberOf(unit)
+    return member and member.guid
+  end
+  env.UnitIsGroupLeader = function(unit)
+    local member = memberOf(unit)
+    return scene.inGroup and member ~= nil and member.leader == true
+  end
+  env.UnitName = function(unit) if unit == "player" then return "Jorren" end end
   env.IsInGroup = function() return scene.inGroup end
+  env.IsInRaid = function() return scene.inGroup and scene.raid end
   env.GetActiveLootRollIDs = function() return options.active or {} end
   local bags = options.bags or {}
   env.C_Container = {
@@ -92,6 +125,24 @@ local function setup(options)
   function scene.start(rollId, id, name)
     scene.rolls[rollId] = { link = link(id, name), name = name }
     game.send("START_LOOT_ROLL", rollId, 60000, 7001)
+  end
+  -- Group changes, each followed by the game's GROUP_ROSTER_UPDATE (quiet = true: no event, the change the game did not announce).
+  function scene.join(guid, quiet)
+    scene.members[#scene.members + 1] = { guid = guid, leader = false }
+    if not quiet then game.send("GROUP_ROSTER_UPDATE") end
+  end
+  function scene.leave(guid)
+    for index, member in ipairs(scene.members) do
+      if member.guid == guid then
+        table.remove(scene.members, index)
+        break
+      end
+    end
+    game.send("GROUP_ROSTER_UPDATE")
+  end
+  function scene.lead(guid)
+    for _, member in ipairs(scene.members) do member.leader = member.guid == guid end
+    game.send("GROUP_ROSTER_UPDATE")
   end
   return scene
 end
@@ -258,6 +309,205 @@ test("armed: off stops it; a delay is kept between 0 and 10 seconds; an arm need
   scene.test.command("arm disenchant")
   is_true(said(scene, "use /im rolltest arm <pass, need, greed or transmog>"))
   eq(scene.test.isArmed(), false)
+end)
+
+test("arm: refused solo, and grouped in the open world or a battleground; taken in a dungeon or raid group; no names or GUIDs kept", function()
+  local scene = setup()
+  scene.inGroup = false
+  scene.instance = { false, "none" }
+  scene.test.command("arm pass 0")
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "Roll test: not armed: you are not in a group. Arm inside the dungeon or raid, in its group."))
+  local refused = scene.db.rolltest.actions[1]
+  deep_eq({ refused.kind, refused.arm, refused.why, refused.instance }, { "refused", "pass", "you are not in a group", nil })
+  -- (a): an arm typed solo does not wake up in a group joined later without a loading screen
+  scene.inGroup = true
+  scene.game.send("GROUP_ROSTER_UPDATE")
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(5)
+  eq(#scene.sent, 0)
+  -- in the group, in the open world
+  scene.test.command("arm pass 0")
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "not armed: you are not inside a dungeon or raid."))
+  eq(scene.db.rolltest.actions[2].why, "you are not inside a dungeon or raid")
+  -- a battleground is an instance, but not a dungeon or raid
+  scene.instance = { true, "pvp" }
+  scene.test.command("arm pass 0")
+  eq(scene.test.isArmed(), false)
+  deep_eq({ scene.db.rolltest.actions[3].kind, scene.db.rolltest.actions[3].instance }, { "refused", "pvp" })
+  -- inside a dungeon, in its group: taken, and the next roll is answered
+  scene.instance = { true, "party" }
+  scene.test.command("arm pass 0")
+  is_true(scene.test.isArmed())
+  local arm = scene.db.rolltest.actions[4]
+  deep_eq({ arm.kind, arm.arm, arm.members, arm.instance }, { "arm", "pass", 3, "party" })
+  scene.start(12, 102, "Thing 102")
+  deep_eq(scene.sent, { { rollId = 12, type = 0, at = scene.game.clock } })
+  -- a raid group inside a raid: taken too
+  local raid = setup({ raid = true })
+  raid.test.command("arm need 0")
+  is_true(raid.test.isArmed())
+  raid.start(21, 101, "Thing 101")
+  eq(#raid.sent, 1)
+  -- a group that cannot be read (a GUID the game keeps secret, or no answer): refused
+  local unread = setup()
+  unread.game.env.issecretvalue = function(value) return value == "Player-0001-0000A002" end
+  unread.test.command("arm pass 0")
+  eq(unread.test.isArmed(), false)
+  is_true(said(unread, "not armed: the group could not be read."))
+  local mute = setup()
+  mute.game.env.UnitGUID = nil
+  mute.test.command("arm pass 0")
+  eq(mute.test.isArmed(), false)
+  for _, each in ipairs({ scene, raid, unread, mute }) do eq(contains(each.db.rolltest, "Player-"), false) end
+end)
+
+test("armed: a new group leader or anyone new in the group disarms it; members leaving, and coming back, do not", function()
+  local scene = setup()
+  scene.test.command("arm pass 0")
+  scene.leave("Player-0001-0000A003")
+  is_true(scene.test.isArmed())
+  scene.join("Player-0001-0000A003") -- back: was in the group at the arm
+  is_true(scene.test.isArmed())
+  scene.lead("Player-0001-0000A002")
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "Roll test: disarmed: the group leader changed. Rolls are yours to click again."))
+  local last = scene.db.rolltest.actions[#scene.db.rolltest.actions]
+  deep_eq({ last.kind, last.why }, { "off", "the group leader changed" })
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(5)
+  eq(#scene.sent, 0)
+  -- (b): the leader leaves and the lead passes on
+  local left = setup({ leader = false })
+  left.test.command("arm pass 0")
+  left.members[1].leader = true
+  left.leave("Player-0001-0000A002")
+  eq(left.test.isArmed(), false)
+  is_true(said(left, "disarmed: the group leader changed."))
+  -- (b): someone new joins
+  local joined = setup()
+  joined.test.command("arm pass 0")
+  joined.join("Player-0001-0000A009")
+  eq(joined.test.isArmed(), false)
+  is_true(said(joined, "disarmed: someone joined the group."))
+  joined.start(11, 101, "Thing 101")
+  eq(#joined.sent, 0)
+  -- the game's PARTY_LEADER_CHANGED stops it as well
+  local promoted = setup()
+  promoted.test.command("arm pass 0")
+  for _, member in ipairs(promoted.members) do member.leader = member.guid == "Player-0001-0000A003" end
+  promoted.game.send("PARTY_LEADER_CHANGED")
+  eq(promoted.test.isArmed(), false)
+  -- in a raid the same
+  local raid = setup({ raid = true })
+  raid.test.command("arm pass 0")
+  raid.leave("Player-0001-0000A002")
+  is_true(raid.test.isArmed())
+  raid.join("Player-0001-0000A00A")
+  eq(raid.test.isArmed(), false)
+  for _, each in ipairs({ scene, left, joined, promoted, raid }) do eq(contains(each.db.rolltest, "Player-"), false) end
+end)
+
+test("armed: a new zone inside the dungeon keeps it; out of the dungeon or raid without a loading screen, or an unreadable group, stops it", function()
+  local scene = setup()
+  scene.test.command("arm pass 0")
+  scene.game.send("ZONE_CHANGED_NEW_AREA")
+  is_true(scene.test.isArmed())
+  scene.instance = { false, "none" }
+  scene.game.send("ZONE_CHANGED_NEW_AREA")
+  eq(scene.test.isArmed(), false)
+  is_true(said(scene, "disarmed: you are not inside a dungeon or raid."))
+  local unread = setup()
+  unread.test.command("arm pass 0")
+  unread.game.env.UnitGUID = function() error("not now") end
+  unread.game.send("GROUP_ROSTER_UPDATE")
+  eq(unread.test.isArmed(), false)
+  is_true(said(unread, "disarmed: the group could not be read."))
+  -- a new arm refused also ends an older one the game sent no event about
+  local again = setup()
+  again.test.command("arm pass 5")
+  again.instance = { false, "none" }
+  again.test.command("arm need 5")
+  eq(again.test.isArmed(), false)
+  is_true(said(again, "disarmed: you are not inside a dungeon or raid."))
+  is_true(said(again, "not armed: you are not inside a dungeon or raid."))
+end)
+
+test("armed: an answer the arm scheduled is not sent after a group change, and the checks run again right before it goes out", function()
+  local scene = setup()
+  scene.test.command("arm pass 5")
+  scene.start(11, 101, "Thing 101")
+  scene.game.advance(1)
+  scene.join("Player-0001-0000A009")
+  eq(scene.test.isArmed(), false)
+  scene.game.advance(10)
+  eq(#scene.sent, 0)
+  eq(scene.db.rolltest.actions[#scene.db.rolltest.actions].result, "not sent: disarmed")
+  -- a change the game sent no event for is found right before the answer: not sent, and the arm stops
+  local quiet = setup()
+  quiet.test.command("arm pass 5")
+  quiet.start(11, 101, "Thing 101")
+  quiet.game.advance(1)
+  quiet.join("Player-0001-0000A009", true)
+  is_true(quiet.test.isArmed())
+  quiet.game.advance(10)
+  eq(#quiet.sent, 0)
+  eq(quiet.test.isArmed(), false)
+  is_true(said(quiet, "disarmed: someone joined the group."))
+  local rows = quiet.db.rolltest.actions
+  deep_eq({ rows[#rows - 1].result, rows[#rows].kind, rows[#rows].why }, { "not sent: someone joined the group", "off", "someone joined the group" })
+  -- out of the dungeon with no event: the same
+  local outside = setup()
+  outside.test.command("arm pass 5")
+  outside.start(11, 101, "Thing 101")
+  outside.instance = { false, "none" }
+  outside.game.advance(6)
+  eq(#outside.sent, 0)
+  eq(outside.test.isArmed(), false)
+  is_true(said(outside, "disarmed: you are not inside a dungeon or raid."))
+  -- at once (0 s): a roll that starts after a change with no event is not answered
+  local atOnce = setup()
+  atOnce.test.command("arm pass 0")
+  atOnce.join("Player-0001-0000A009", true)
+  atOnce.start(11, 101, "Thing 101")
+  eq(#atOnce.sent, 0)
+  eq(atOnce.test.isArmed(), false)
+  eq(atOnce.db.rolltest.actions[2].result, "not sent: someone joined the group")
+  eq(atOnce.db.rolltest.rolls[1].armed, nil)
+  -- the arm's OK on the bind-on-pickup question is checked the same way
+  local bop = setup({ bop = true })
+  bop.game.env.RollOnLoot = function(rollId, rollType) bop.sent[#bop.sent + 1] = { rollId = rollId, type = rollType } end -- the question comes later
+  bop.test.command("arm need 0 confirm")
+  bop.start(11, 101, "Thing 101")
+  eq(#bop.sent, 1)
+  bop.join("Player-0001-0000A009", true)
+  bop.game.advance(0.5)
+  bop.game.send("CONFIRM_LOOT_ROLL", 11, 1, "LOOT_NO_DROP")
+  eq(bop.db.rolltest.confirms[1].ours, true)
+  eq(#bop.confirmed, 0)
+  eq(bop.test.isArmed(), false)
+  for _, each in ipairs({ scene, quiet, outside, atOnce, bop }) do eq(contains(each.db.rolltest, "Player-"), false) end
+end)
+
+test("typed answers are the player's own key press: they go out solo, outside an instance and after a group change", function()
+  local scene = setup()
+  scene.inGroup = false
+  scene.instance = { false, "none" }
+  scene.start(11, 101, "Thing 101")
+  scene.test.command("pass")
+  deep_eq(scene.sent, { { rollId = 11, type = 0, at = scene.game.clock } })
+  eq(scene.db.rolltest.actions[1].how, "typed")
+  local changed = setup({ bop = true })
+  changed.test.command("arm pass 5")
+  changed.start(11, 101, "Thing 101")
+  changed.join("Player-0001-0000A009")
+  eq(changed.test.isArmed(), false)
+  changed.test.command("need")
+  changed.test.command("confirm")
+  deep_eq({ #changed.sent, changed.sent[1].type, #changed.confirmed }, { 1, 1, 1 })
+  changed.game.advance(10)
+  eq(#changed.sent, 1)
 end)
 
 test("bind on pickup: armed with confirm presses OK on the game's question; without it the question waits for a typed confirm", function()
