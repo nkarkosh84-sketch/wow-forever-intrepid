@@ -28,7 +28,8 @@ local RANK_NAMES = { "Guild Master", "Officer", "Officer Alt", "Member", "Initia
 
 -- The addon loaded, ADDON_LOADED sent; game.say("window") types /im window. options.rejoin: the player of an earlier load (its
 -- game.client) in a new game, a /reload; options.clock: the new game's clock; options.raider: the player is a Member; options.name:
--- the player's name in options.chat (default Jorren Ashvale).
+-- the player's name in options.chat (default Jorren Ashvale); options.skip: TOC files left out ({ ["net/PrioSync.lua"] = true }), as a
+-- /reload after installing a build that added them leaves them.
 local function load(options)
   options = options or {}
   -- (the facts run asks the game for many things on purpose that no window calls, so the list is the full one here)
@@ -54,7 +55,9 @@ local function load(options)
   game.env.GetBuildInfo = function() return "1.60.1", "70425", "Oct 15 2026", 16001 end
   game.env.InCombatLockdown = function() return false end
   game.env.C_AddOns = { GetAddOnMetadata = function(_, field) return tocField(field) end }
-  for _, file in ipairs(tocFiles()) do game.load("IntrepidManager/" .. file, ns) end
+  for _, file in ipairs(tocFiles()) do
+    if not (options.skip and options.skip[file]) then game.load("IntrepidManager/" .. file, ns) end
+  end
   game.send("ADDON_LOADED", "IntrepidManager")
   function game.say(input) game.env.SlashCmdList.INTREPIDMANAGER(input) end
   function game.output() return table.concat(game.printed, "\n") end
@@ -634,7 +637,7 @@ local function loadWithMain(options)
   options = options or {}
   local world = FakeChat.new()
   world.join(UI.new(), "Mirelle Dunmore").class = "MAGE"
-  local game = load({ chat = world, raider = options.raider, prepare = function(g)
+  local game = load({ chat = world, raider = options.raider, skip = options.skip, prepare = function(g)
     g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end }
     g.env.GameTooltip = { SetOwner = function() end, SetHyperlink = function() end, SetText = function() end, AddLine = function() end,
       Show = function() end, Hide = function() end }
@@ -979,6 +982,31 @@ test("a raider (a Member) gets History, Priorities, Group and Settings: /im open
   end
   eq(string.find(text, "error", 1, true), nil)
   deep_eq(game.audit(), {})
+end)
+
+test("after a /reload over 0.0.40 (0.0.41's new files not loaded) History, help and Settings work, and one line says to restart", function()
+  for _, raider in ipairs({ true, false }) do
+    local game = loadWithMain({ raider = raider, skip = { ["core/PriorityView.lua"] = true, ["net/PrioSync.lua"] = true } })
+    local restart = "restart the game to finish installing this build: a /reload does not load its new files"
+    is_true(string.find(game.output(), restart, 1, true) ~= nil)
+    eq(string.find(game.output(), "could not start", 1, true), nil)
+    game.say("")
+    is_true(game.visible(game.named.IntrepidManagerMain))
+    eq(tabButton(game, "Priorities"), nil) -- (the tab waits for the restart)
+    game.fire(tabButton(game, "History"), "OnClick", "LeftButton")
+    is_true(game.visible(game.named.IntrepidManagerHistory))
+    game.fire(tabButton(game, "Settings"), "OnClick", "LeftButton")
+    game.say("help")
+    is_true(string.find(game.output(), "Commands: /im", 1, true) ~= nil)
+    game.say("history stats")
+    is_true(string.find(game.output(), "History: 0 awards", 1, true) ~= nil)
+    local before = #game.printed
+    game.say("sync")
+    eq(#game.printed, before + 1)
+    is_true(string.find(game.printed[#game.printed], restart, 1, true) ~= nil)
+    eq(string.find(game.output(), "error", 1, true), nil)
+    deep_eq(game.audit(), {})
+  end
 end)
 
 test("an Officer gets all six tabs and every command; a raider who types /im session add gets the Loot session tab with the session", function()

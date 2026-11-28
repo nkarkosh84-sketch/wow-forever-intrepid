@@ -130,25 +130,33 @@ local function getSeen()
   return seenStore
 end
 
+-- The files 0.0.41 added (core/PriorityView.lua, net/PrioSync.lua): a /reload after installing over 0.0.40 does not load them (only
+-- a restart of the game does), so everything that uses them asks first, and the rest of the addon works without them.
+local RESTART = "restart the game to finish installing this build: a /reload does not load its new files (the Priorities tab and the priority sync wait until then)."
+local function newFilesLoaded() return ns.PriorityView ~= nil and ns.Net ~= nil and ns.Net.PrioSync ~= nil end
+
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
 -- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
--- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision).
+-- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision; never without the file).
 local function audience()
   local ok, answer = pcall(function() return council and council.audience() end)
   if not (ok and type(answer) == "table") then answer = { lootMaster = true, byRank = true } end
-  answer.priorities = ns.PriorityView.access(answer.byRank == true).see
+  local View = ns.PriorityView
+  answer.priorities = View ~= nil and View.access(answer.byRank == true).see or false
   return answer
 end
 
 -- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player.
 local function prioritiesModel()
+  local View = ns.PriorityView
+  if not View then return { headline = "", view = { groups = {}, count = 0, mine = 0 } } end
   local night = getExchange().night()
-  local access = ns.PriorityView.access(audience().byRank == true)
+  local access = View.access(audience().byRank == true)
   if not access.see then return { headline = "", view = { groups = {}, count = 0, mine = 0 } } end
   local okName, me = pcall(GetUnitName, "player", true)
   return {
-    headline = ns.PriorityView.headline(night, GetServerTime()),
-    view = ns.PriorityView.build(night, { notes = access.notes, me = okName and me or nil }),
+    headline = View.headline(night, GetServerTime()),
+    view = View.build(night, { notes = access.notes, me = okName and me or nil }),
   }
 end
 
@@ -254,12 +262,14 @@ end
 
 -- The priority sync (net/PrioSync.lua, ADDON-004 as proposed): the copy of the night this addon holds goes to the guildmates who hold
 -- an older one, and a newer one an officer holds comes in, by addon messages. The copy's text (the night string as it was pasted or
--- came in) is kept with the night, so it can be passed on. /im sync says what it knows.
+-- came in) is kept with the night, so it can be passed on. /im sync says what it knows. Nil until the game is restarted after
+-- installing over 0.0.40 (newFilesLoaded).
 local prioSync
 local function keepText(text)
   if type(IntrepidManagerDB) == "table" and type(IntrepidManagerDB.night) == "table" then IntrepidManagerDB.night.text = text end
 end
 function getSync()
+  if not newFilesLoaded() then return nil end
   if not prioSync then
     prioSync = ns.Net.PrioSync.new({
       out = out,
@@ -499,7 +509,8 @@ local function getCouncilWindows()
       local answer = getExchange().importNight(result)
       if answer.ok then
         keepText(text)
-        pcall(function() getSync().imported() end) -- (the guild hears of the new copy)
+        local sync = getSync()
+        if sync then pcall(sync.imported) end -- (the guild hears of the new copy)
       end
       windows.import.update(importModel())
       windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
@@ -918,12 +929,14 @@ local function handle(input)
   elseif command == "rolltest" then
     getRollTest().command(argument)
   elseif command == "sync" then
-    if argument == "send" then
-      local sync = getSync()
+    local sync = getSync()
+    if not sync then
+      out(RESTART)
+    elseif argument == "send" then
       sync.imported()
       out("the guild hears in a few seconds which copy of the priorities you hold.")
     else
-      for _, line in ipairs(getSync().status(GetServerTime())) do out(line) end
+      for _, line in ipairs(sync.status(GetServerTime())) do out(line) end
     end
   elseif command == "loot" then
     getLoot().command(argument)
@@ -1005,7 +1018,11 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
       wireCouncilWindows()
     end)
     if not councilOk then out("the council session could not start listening: " .. tostring(councilErr)) end
-    local syncOk, syncErr = pcall(function() getSync().listen() end)
-    if not syncOk then out("the priority sync could not start listening: " .. tostring(syncErr)) end
+    if not newFilesLoaded() then
+      out(RESTART)
+    else
+      local syncOk, syncErr = pcall(function() getSync().listen() end)
+      if not syncOk then out("the priority sync could not start listening: " .. tostring(syncErr)) end
+    end
   end
 end)
