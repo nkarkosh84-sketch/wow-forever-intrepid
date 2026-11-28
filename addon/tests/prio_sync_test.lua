@@ -12,13 +12,17 @@ local SMALL_ID, SCOPED_ID = "n-7fq2kd91xw", "n-8hr3le02yz"
 -- Officer Alt and higher in this guild: the officer() callback the addon gets from the council session (its rank check is tested there)
 local OFFICERS = { ["Jorren Ashvale"] = true, ["Bram Tollet"] = true }
 
--- A guild on a fake server. scene.add(name) logs a client in; scene.paste(client, text) is a loot master's Import.
--- options: world (the fake server's knobs), audience (core/PriorityView.AUDIENCE in every client).
+-- A guild on a fake server. scene.add(name, how) logs a client in; scene.paste(client, text) is a loot master's Import.
+-- options: world (the fake server's knobs), audience (core/PriorityView.AUDIENCE in every client), big (a long copy's text: it reads
+-- as night-small, so a paste of night-small can be passed on as a copy of that length), unknown (names an officer's roster does not
+-- have: officer() says nil for them, as for anyone outside the guild).
+-- how: random (the client's random numbers, default 0.5: a login hello after 40 s, an answer after 5 s), db (saved variables).
 local function guild(options)
   options = options or {}
   local world = FakeChat.new(options.world)
   local scene = { world = world, clients = {} }
-  function scene.add(name)
+  function scene.add(name, how)
+    how = how or {}
     local game = UI.new()
     local joined = world.join(game, name)
     joined.inGroup = false
@@ -26,16 +30,25 @@ local function guild(options)
     local ns = {}
     for _, file in ipairs(FILES) do game.load("IntrepidManager/" .. file .. ".lua", ns) end
     if options.audience then ns.PriorityView.AUDIENCE = options.audience end
-    local mine = { name = name, game = game, client = joined, ns = ns, db = {}, said = {}, imports = 0, open = false }
+    local mine = { name = name, game = game, client = joined, ns = ns, db = how.db or {}, said = {}, imports = 0, open = false }
+    local small = options.big and ns.Night.read(SMALL)
     mine.sync = ns.Net.PrioSync.new({
-      random = function() return 0.5 end,
+      random = how.random or function() return 0.5 end,
       out = function(text) mine.said[#mine.said + 1] = text end,
+      read = options.big and function(text)
+        if text == options.big then return small end
+        return ns.Night.read(text)
+      end or nil,
       held = function()
         local night = mine.db.night
         if not night then return nil end
         return { id = night.id, at = night.at, text = night.text }
       end,
-      officer = function(who) return OFFICERS[who] == true end,
+      officer = function(who)
+        if OFFICERS[who] then return true end
+        if scene.clients[who] and not (options.unknown and options.unknown[who]) then return false end
+        return nil -- (not on the guild roster)
+      end,
       import = function(text, result)
         if mine.open then return { ok = false, message = "Finish or cancel the open session first." } end
         mine.db.night = ns.Night.merge(mine.db.night, result, 0)
@@ -49,7 +62,7 @@ local function guild(options)
     return mine
   end
   function scene.paste(mine, text)
-    local result = mine.ns.Night.read(text)
+    local result = mine.ns.Night.read(text == options.big and SMALL or text)
     assert(result.ok, "the fixture reads")
     mine.db.night = mine.ns.Night.merge(mine.db.night, result, 0)
     mine.db.night.text = text
@@ -186,8 +199,13 @@ test("a copy that lost a part on the way is asked for again; one that does not r
   scene.paste(jorren, SMALL)
   scene.world.advance(20)
   eq(holds(mirelle), nil)
-  scene.world.advance(60) -- it went quiet: given up, a hello, the officer answers, asked again
+  -- it went quiet: given up; the officer sends the same copy whole to the same guildmate again only 120 s after the last part, so it
+  -- is asked for again then (a hello, the officer answers, asked again)
+  scene.world.advance(100)
+  eq(holds(mirelle), nil)
+  scene.world.advance(30)
   eq(holds(mirelle), SMALL_ID)
+  eq(sentBy(scene, "Mirelle Dunmore", "W"), 2)
   -- a copy changed after it was copied (the checksum no longer fits) is refused
   local bad = guild()
   local officer = bad.add("Jorren Ashvale")
@@ -223,9 +241,10 @@ test("no message is longer than the game takes, and the hellos stay few", functi
   for name in pairs(scene.clients) do
     if name ~= "Jorren Ashvale" then eq(holds(scene.clients[name]), SCOPED_ID) end
   end
-  -- the officer says hello at login and for the copy he pasted, and answers at most once more (four asked at once, three are sent
-  -- at a time: the fourth asks again when it goes quiet)
+  -- the officer says hello at login and for the copy he pasted, and answers at most once more (four asked at once and are sent the
+  -- copy one after the other; the last ones gave up waiting meanwhile and said hello once)
   is_true(sentBy(scene, "Jorren Ashvale", "H") <= 3)
+  eq(sentBy(scene, "Jorren Ashvale", "D"), 4 * math.ceil(#SCOPED / 200)) -- (each was sent the copy once)
   -- a guildmate: at login, after its import, and once more if its copy went quiet on the way
   for name in pairs(scene.clients) do
     if name ~= "Jorren Ashvale" then is_true(sentBy(scene, name, "H") <= 3) end
@@ -295,4 +314,197 @@ test("a part from someone not asked, or of another copy, changes nothing on the 
   mirelle.sync.onMessage("IMPrio1", "D~1~n-other~1~999~garbage", "WHISPER", "Jorren Ashvale")
   scene.world.advance(10)
   eq(holds(mirelle), SMALL_ID)
+end)
+
+-- A night with no text to pass on, as an addon before 0.0.41 kept it: the merged night of night-small, without `text`.
+local function oldNight(ns) return { night = ns.Night.merge(nil, ns.Night.read(SMALL), 0) } end
+
+-- A long copy (a night of about 100 items is 31 KB, docs/spec/exchange-v0.md): it reads as night-small. 156 parts.
+local BIG = SMALL .. string.rep("z", 31200 - #SMALL)
+local BIG_PARTS = math.ceil(#BIG / 200)
+
+local TEN = { "Mirelle Dunmore", "Tobin Ashvale", "Garrick Vole", "Orrin Vale", "Selka Brindle", "Hadric Fenn", "Ysolde Marrow",
+  "Corvin Hale", "Brisa Thornwood", "Dovan Crell" }
+
+test("a raider's hello with the same copy does not cancel the officer's answer to a guildmate who holds none", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(200)
+  local tobin = scene.add("Tobin Ashvale") -- his login hello reaches Jorren 40 s later; Jorren answers 5 s after it
+  scene.world.advance(3)
+  -- Mirelle logs in with the same copy in her saved variables: her login hello falls inside Jorren's 5 s
+  local saved = oldNight(jorren.ns)
+  saved.night.text = SMALL
+  scene.add("Mirelle Dunmore", { db = saved })
+  scene.world.advance(60)
+  eq(holds(tobin), SMALL_ID)
+  eq(sentBy(scene, "Tobin Ashvale", "W"), 1)
+end)
+
+test("a made-up hello from a raider (no copy and a far time, or a copy of their own) cancels no officer's answer", function()
+  for _, made in ipairs({ "H~1~~99999999999", "H~1~n-zzzzzzzzzz~99999999999" }) do
+    local scene = guild()
+    local jorren = scene.add("Jorren Ashvale")
+    scene.world.advance(70)
+    scene.paste(jorren, SMALL)
+    scene.world.advance(200)
+    local tobin = scene.add("Tobin Ashvale")
+    scene.world.advance(41) -- Tobin's hello came; Jorren answers in 5 s
+    jorren.sync.onMessage("IMPrio1", made, "GUILD", "Mirelle Dunmore")
+    scene.world.advance(20)
+    eq(holds(tobin), SMALL_ID)
+  end
+end)
+
+test("an officer's answer that falls inside his own hello gap is said at the gap's end, not lost", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL) -- his hello 3 s later: the next one may follow 30 s after it
+  scene.world.advance(4)
+  local tobin = scene.add("Tobin Ashvale", { random = function() return 0 end }) -- his login hello 20 s later
+  scene.world.advance(27) -- Jorren's answer was due about 29 s after the paste, inside his gap
+  eq(sentBy(scene, "Jorren Ashvale", "H"), 2)
+  eq(holds(tobin), nil)
+  scene.world.advance(10)
+  eq(sentBy(scene, "Jorren Ashvale", "H"), 3)
+  eq(holds(tobin), SMALL_ID)
+end)
+
+test("a long copy pasted with ten guildmates online reaches every one of them, each sent it once", function()
+  local scene = guild({ big = BIG })
+  local jorren = scene.add("Jorren Ashvale")
+  for _, name in ipairs(TEN) do scene.add(name) end
+  scene.world.advance(70)
+  scene.paste(jorren, BIG)
+  -- one after the other, 5 parts a second: 10 x 156 parts take 312 s; the ones still waiting take theirs when their turn comes
+  scene.world.advance(360)
+  for _, name in ipairs(TEN) do eq(holds(scene.clients[name]), SMALL_ID) end
+  eq(sentBy(scene, "Jorren Ashvale", "D"), #TEN * BIG_PARTS)
+  -- the ones who waited said hello a few times, each wait longer than the one before
+  for _, name in ipairs(TEN) do is_true(sentBy(scene, name, "H") <= 5) end
+  is_true(sentBy(scene, "Jorren Ashvale", "H") <= 5)
+end)
+
+test("an officer's copy with no text (imported before 0.0.41) is never advertised, so nobody asks for it all hour", function()
+  local scene = guild()
+  local first = scene.add("Mirelle Dunmore")
+  local jorren = scene.add("Jorren Ashvale", { db = oldNight(first.ns) })
+  scene.world.advance(3600)
+  eq(holds(first), nil)
+  eq(sentBy(scene, "Mirelle Dunmore", "W"), 0)
+  eq(sentBy(scene, "Mirelle Dunmore", "H"), 1)
+  eq(sentBy(scene, "Jorren Ashvale", "H"), 1)
+  -- /im sync tells the officer why
+  local lines = jorren.sync.status(1796862600)
+  eq(lines[2], "It was imported with a build before 0.0.41, so it cannot be passed on: import it again.")
+end)
+
+test("an officer whose copy has no text takes the same copy from an officer who can pass it on, and passes it on then", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local bram = scene.add("Bram Tollet", { db = oldNight(jorren.ns) })
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(10)
+  eq(bram.imports, 1)
+  eq(bram.db.night.text, SMALL)
+  -- Jorren logs out; Tobin logs in and gets the copy from Bram
+  scene.world.clients[1].guild = nil
+  local tobin = scene.add("Tobin Ashvale")
+  scene.world.advance(60)
+  eq(holds(tobin), SMALL_ID)
+  is_true(said(tobin, "Priorities updated from Bram Tollet's addon."))
+end)
+
+test("with the audience set to officers, a raider's addon neither asks nor is answered, all hour long", function()
+  local scene = guild({ audience = "officers" })
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(3600)
+  eq(holds(mirelle), nil)
+  eq(sentBy(scene, "Mirelle Dunmore", "W"), 0)
+  eq(sentBy(scene, "Mirelle Dunmore", "H"), 1)
+  eq(sentBy(scene, "Jorren Ashvale", "H"), 2)
+end)
+
+test("an ask that never brings anything is made again less and less often", function()
+  -- the officer's guild roster does not know Tobin yet, so his addon refuses him without a word
+  local scene = guild({ unknown = { ["Tobin Ashvale"] = true } })
+  local jorren = scene.add("Jorren Ashvale")
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(10)
+  local tobin = scene.add("Tobin Ashvale")
+  scene.world.advance(3600)
+  eq(holds(tobin), nil)
+  eq(sentBy(scene, "Jorren Ashvale", "D"), 0)
+  -- before, it was a hello and an ask about every 40 s: 90 of each in an hour
+  local asks = sentBy(scene, "Tobin Ashvale", "W")
+  is_true(asks >= 3 and asks <= 8)
+  is_true(sentBy(scene, "Tobin Ashvale", "H") <= asks + 1)
+  is_true(sentBy(scene, "Jorren Ashvale", "H") <= asks + 2)
+end)
+
+test("an officer's addon sends nothing to a name off the guild roster, and the same copy to a guildmate at most once in 120 s", function()
+  local scene = guild()
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  scene.world.join(UI.new(), "Stranger Outside").inGroup = false -- (online, in no guild)
+  scene.world.advance(70)
+  scene.paste(jorren, SMALL)
+  scene.world.advance(10)
+  eq(holds(mirelle), SMALL_ID)
+  local parts = math.ceil(#SMALL / 200)
+  eq(sentBy(scene, "Jorren Ashvale", "D"), parts)
+  -- someone outside the guild who learned the copy's id asks for it
+  jorren.sync.onMessage("IMPrio1", "W~1~" .. SMALL_ID, "WHISPER", "Stranger Outside")
+  scene.world.advance(5)
+  eq(sentBy(scene, "Jorren Ashvale", "D"), parts)
+  -- a guildmate asks again and again (a macro): nothing more until 120 s after the copy went to her
+  for _ = 1, 20 do
+    jorren.sync.onMessage("IMPrio1", "W~1~" .. SMALL_ID, "WHISPER", "Mirelle Dunmore")
+    scene.world.advance(5)
+  end
+  eq(sentBy(scene, "Jorren Ashvale", "D"), parts)
+  scene.world.advance(15) -- (120 s since her copy went out)
+  jorren.sync.onMessage("IMPrio1", "W~1~" .. SMALL_ID, "WHISPER", "Mirelle Dunmore")
+  scene.world.advance(5)
+  eq(sentBy(scene, "Jorren Ashvale", "D"), 2 * parts)
+end)
+
+test("asking again while the copy goes out does not start it over, so the guildmates queued behind still get theirs", function()
+  local scene = guild({ big = BIG })
+  local jorren = scene.add("Jorren Ashvale")
+  local mirelle = scene.add("Mirelle Dunmore")
+  local tobin = scene.add("Tobin Ashvale")
+  scene.world.advance(70)
+  scene.paste(jorren, BIG)
+  scene.world.advance(4) -- both asked: Mirelle's copy goes out, Tobin waits his turn
+  for _ = 1, 60 do
+    jorren.sync.onMessage("IMPrio1", "W~1~" .. SMALL_ID, "WHISPER", "Mirelle Dunmore")
+    scene.world.advance(1)
+  end
+  scene.world.advance(10)
+  eq(holds(mirelle), SMALL_ID)
+  eq(holds(tobin), SMALL_ID)
+  eq(sentBy(scene, "Jorren Ashvale", "D"), 2 * BIG_PARTS)
+end)
+
+test("a guildmate who says they hold the copy now leaves the officer's queue", function()
+  local scene = guild({ big = BIG })
+  local jorren = scene.add("Jorren Ashvale")
+  scene.add("Mirelle Dunmore")
+  scene.add("Tobin Ashvale")
+  scene.world.advance(70)
+  scene.paste(jorren, BIG)
+  scene.world.advance(4)
+  eq(jorren.sync.status(0)[3], "Sending your copy to 2 guildmates.")
+  -- Tobin got the copy from another officer meanwhile, and says so
+  jorren.sync.onMessage("IMPrio1", "H~1~" .. SMALL_ID .. "~" .. string.format("%.0f", jorren.db.night.at), "GUILD", "Tobin Ashvale")
+  eq(jorren.sync.status(0)[3], "Sending your copy to 1 guildmate.")
 end)
