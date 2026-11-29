@@ -1287,3 +1287,251 @@ test("on the whole addon a login clears Quick Session Mode and a /reload keeps i
   eq(game.env.IntrepidManagerDB.settings.quickSession, nil)
   eq(string.find(game.output(), "error", 1, true), nil)
 end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The drops window's DungeonJournal picker on the whole addon, with an invented journal (DungeonJournal is All Rights Reserved: none
+-- of its data is used here) and a dungeon run in the drop log.
+-------------------------------------------------------------------------------------------------------------
+
+local PICKER_BOSS = 990011
+
+-- An invented DungeonJournal, its dungeons not in A to Z order; Hollow Spire's list is incomplete, and Hollow Test Keep is the
+-- dungeon of the drop log's run.
+local function inventedJournal()
+  local function row(id, name) return { id, name, "Chest, Cloth", 3 } end
+  return {
+    ORDER = { "Hollow Spire", "Hollow Test Keep", "Ember Vault", "Ashen Gate" },
+    DB = {
+      ["Hollow Spire"] = { fullItemsTBD = true, bosses = { { name = "Spire Keeper", npcID = 990051, loot = { row(900501, "Keeper Wrap") } } } },
+      ["Hollow Test Keep"] = { bosses = { { name = "The Fixture Warden", npcID = PICKER_BOSS, loot = { row(900101, "Fixture Robe"), row(900105, "Fixture Gloves") } } } },
+      ["Ember Vault"] = { bosses = {
+        { name = "Cinder Matron", npcID = 990041, loot = { row(900401, "Cinder Band"), row(900402, "Ash Mantle") } },
+        { name = "Smolder Twins", loot = { row(900403, "Twin Blade") } },
+      } },
+      ["Ashen Gate"] = { bosses = { { name = "Gate Warden", npcID = 990061, loot = { row(900601, "Warden Helm") } } } },
+    },
+  }
+end
+
+-- The whole addon with the main window's stand-ins, DungeonJournal (unless options.noJournal), and a boss of Hollow Test Keep killed
+-- and looted, so the drop log holds one zone. options.raider: the player is a Member.
+local function loadForPicker(options)
+  options = options or {}
+  local corpse = "Creature-0-4170-389-12-" .. PICKER_BOSS .. "-0000000001"
+  local game = loadWithMain({ raider = options.raider, prepare = function(g)
+    if not options.noJournal then g.env.ForeverDungeonJournal_NS = inventedJournal() end
+    FakeLoot.install(g, { items = {} })
+    g.env.IsInInstance = function() return true, "party" end
+    g.env.GetInstanceInfo = function() return "Hollow Test Keep", "party", 1, "Normal", 5, 0, false, 9100 end
+    g.env.UnitGUID = function(unit) if unit == "boss1" then return corpse end end
+    g.env.C_LootHistory = { GetSortedDropsForEncounter = function() return {} end }
+    g.env.C_Item = { GetItemIconByID = function(id) return 133000 + id end, GetItemInfo = function() return nil end }
+  end })
+  game.send("ENCOUNTER_START", 3001, "The Fixture Warden", 1, 5)
+  game.send("ENCOUNTER_END", 3001, "The Fixture Warden", 1, 5, 1)
+  local loot = FakeLoot.install(game, { items = { { id = 900101, name = "Fixture Robe", quality = 3, source = corpse } } })
+  game.send("LOOT_READY", false)
+  loot.close()
+  return game
+end
+
+-- What the drops window shows: its string read back (nil when empty), the zones' names in it, and every text shown in it.
+local function dropsShown(game)
+  local window = game.named.IntrepidManagerDrops
+  local text = game.state(editBoxIn(game, window)).text
+  local result = { texts = table.concat(shownTexts(game, window), "|"), names = {}, text = text }
+  if text and text ~= "" then
+    local read = game.ns.Envelope.read(text, "drops")
+    is_true(read.ok)
+    is_true(game.ns.Drops.check(read.model).ok)
+    result.model = read.model
+    for i, zone in ipairs(read.model.zones) do result.names[i] = zone.name end
+  end
+  return result
+end
+
+-- The picker's line of a dungeon (the row frame) and its box, or nil when no line shows it.
+local function pickerLine(game, name)
+  local _, frame = onScreen(game, name)
+  if not frame or game.state(frame).kind ~= "Button" then return nil end
+  for _, child in ipairs(game.state(frame).children) do
+    if game.state(child).kind == "CheckButton" then return frame, child end
+  end
+end
+
+-- The drop log's box of the picker (its label says "The drop log's zones ...").
+local function logZonesBox(game)
+  local _, section = onScreenMatch(game, "^The drop log's zones ")
+  if not section then return nil end
+  for _, child in ipairs(game.state(section).children) do
+    if game.state(child).kind == "CheckButton" then return child end
+  end
+end
+
+-- The box "Add DungeonJournal's lists" of the drops window (its label sits beside it on the window's body).
+local function journalBoxOf(game)
+  local _, body = onScreen(game, "Add DungeonJournal's lists")
+  for _, child in ipairs(game.state(body).children) do
+    if game.state(child).kind == "CheckButton" then return child end
+  end
+end
+
+test("the drops window's DungeonJournal picker on the whole addon: A to Z, ticking puts a dungeon in the string and takes it out", function()
+  local game = loadForPicker()
+  game.say("drops")
+  local shown = dropsShown(game)
+  deep_eq(shown.names, { "Hollow Test Keep" })
+  is_true(string.find(shown.texts, "DUNGEONJOURNAL", 1, true) ~= nil)
+  -- every dungeon of the journal, A to Z, with its counts; the incomplete one marked
+  local lines = {}
+  for _, name in ipairs({ "Ashen Gate", "Ember Vault", "Hollow Spire", "Hollow Test Keep" }) do
+    local frame = pickerLine(game, name)
+    is_true(frame ~= nil)
+    lines[#lines + 1] = game.state(frame).points[1].y
+  end
+  for i = 2, #lines do is_true(lines[i] < lines[i - 1]) end
+  is_true(findBelow(game, (pickerLine(game, "Ember Vault")), function(mine) return mine.text == "2 bosses, 3 items" end) ~= nil)
+  is_true(findBelow(game, (pickerLine(game, "Hollow Spire")), function(mine) return mine.text == "incomplete" end) ~= nil)
+  eq(findBelow(game, (pickerLine(game, "Ember Vault")), function(mine) return mine.text == "incomplete" end), nil)
+  local logBox = logZonesBox(game)
+  eq(game.state(logBox).checked, true)
+  is_true(onScreen(game, "The drop log's zones seen in the last 7 days") ~= nil)
+
+  -- ticked by its box: the string, the sentence and the count change at once
+  local _, emberBox = pickerLine(game, "Ember Vault")
+  emberBox:SetChecked(true)
+  game.fire(emberBox, "OnClick", "LeftButton")
+  shown = dropsShown(game)
+  deep_eq(shown.names, { "Hollow Test Keep", "Ember Vault" })
+  is_true(string.find(shown.texts, "1 zone seen in the last 7 days and 1 dungeon from DungeonJournal: 3 creatures, 1 item seen in the game, plus 3 from DungeonJournal.", 1, true) ~= nil)
+  is_true(string.find(shown.texts, game.ns.UI.Kit.characters(#shown.text), 1, true) ~= nil)
+  eq(shown.model.journal, "ForeverDungeonJournal/" .. tocField("Version"))
+  -- ticked by a click on its line; the dungeons come A to Z after the drop log's zones
+  game.fire((pickerLine(game, "Ashen Gate")), "OnClick", "LeftButton")
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep", "Ashen Gate", "Ember Vault" })
+  -- cleared again
+  game.fire((pickerLine(game, "Ember Vault")), "OnClick", "LeftButton")
+  eq(game.state(emberBox).checked, false)
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep", "Ashen Gate" })
+  -- the dungeon of the drop log ticked too: its lists go onto the log's zone, no second zone
+  game.fire((pickerLine(game, "Hollow Test Keep")), "OnClick", "LeftButton")
+  shown = dropsShown(game)
+  deep_eq(shown.names, { "Hollow Test Keep", "Ashen Gate" })
+  deep_eq(shown.model.zones[1].sources[1].journal, { 900101, 900105 })
+  game.fire((pickerLine(game, "Hollow Test Keep")), "OnClick", "LeftButton")
+
+  -- the drop log's zones left out: only the dungeons ticked; "Add DungeonJournal's lists" is off meanwhile
+  logBox:SetChecked(false)
+  game.fire(logBox, "OnClick", "LeftButton")
+  shown = dropsShown(game)
+  deep_eq(shown.names, { "Ashen Gate" })
+  is_true(string.find(shown.texts, "1 dungeon from DungeonJournal: 1 creature, plus 1 from DungeonJournal.", 1, true) ~= nil)
+  eq(game.state(journalBoxOf(game)).enabled, false)
+  -- nothing ticked and the drop log left out: nothing to export
+  game.fire((pickerLine(game, "Ashen Gate")), "OnClick", "LeftButton")
+  shown = dropsShown(game)
+  eq(shown.text, "")
+  is_true(string.find(shown.texts, "Nothing to export yet.", 1, true) ~= nil)
+  game.fire((pickerLine(game, "Ashen Gate")), "OnClick", "LeftButton")
+
+  -- Drop list in the Raid Desk tab (as plain /im drops): the drop log's zones ticked again, the dungeon ticked remembered
+  game.fire(buttonWith(game, "Done"), "OnClick", "LeftButton")
+  game.say("")
+  game.fire(tabButton(game, "Raid Desk"), "OnClick", "LeftButton")
+  game.fire(buttonWith(game, "Drop list"), "OnClick", "LeftButton")
+  is_true(game.visible(game.named.IntrepidManagerDrops))
+  eq(game.state(logZonesBox(game)).checked, true)
+  eq(game.state(select(2, pickerLine(game, "Ashen Gate"))).checked, true)
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep", "Ashen Gate" })
+  -- remembered in memory only: the saved variables never hold the dungeons ticked
+  local saved = Saved.write(game.env.IntrepidManagerDB)
+  for _, name in ipairs({ "Ashen Gate", "Ember Vault", "Hollow Spire" }) do eq(string.find(saved, name, 1, true), nil) end
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("/im drops dj on the whole addon: the window opens with that dungeon alone ticked and the drop log's zones left out", function()
+  local game = loadForPicker()
+  game.say("drops")
+  game.fire((pickerLine(game, "Ashen Gate")), "OnClick", "LeftButton")
+  game.say("drops dj ember vault")
+  is_true(string.find(game.output(), "1 dungeon from DungeonJournal: 2 creatures, plus 3 from DungeonJournal.", 1, true) ~= nil)
+  deep_eq(dropsShown(game).names, { "Ember Vault" })
+  eq(game.state(select(2, pickerLine(game, "Ember Vault"))).checked, true)
+  eq(game.state(select(2, pickerLine(game, "Ashen Gate"))).checked, false)
+  eq(game.state(logZonesBox(game)).checked, false)
+  is_true(onScreen(game, "The drop log's zones seen in the last 7 days") ~= nil)
+  -- "Add DungeonJournal's lists" waits for the drop log's zones; ticking the drop log's box brings the last 7 days back
+  local journalBox = journalBoxOf(game)
+  eq(game.state(journalBox).enabled, false)
+  local logBox = logZonesBox(game)
+  logBox:SetChecked(true)
+  game.fire(logBox, "OnClick", "LeftButton")
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep", "Ember Vault" })
+  eq(game.state(journalBox).enabled ~= false, true)
+  -- the box "Add DungeonJournal's lists" still adds the journal's items to the drop log's zones
+  journalBox:SetChecked(true)
+  game.fire(journalBox, "OnClick", "LeftButton")
+  local shown = dropsShown(game)
+  deep_eq(shown.model.zones[1].sources[1].journal, { 900101, 900105 })
+  is_true(string.find(shown.texts, "plus 5 from DungeonJournal.", 1, true) ~= nil)
+  -- a name the journal does not have, as before
+  game.say("drops dj Nowhere Hall")
+  is_true(string.find(game.output(), "DungeonJournal has no dungeon called 'Nowhere Hall'. /im dj list shows them.", 1, true) ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("below the council's rank /im drops opens the window as before, without the picker; /im drops dj still works for them", function()
+  local game = loadForPicker({ raider = true })
+  game.say("drops")
+  local window = game.named.IntrepidManagerDrops
+  is_true(game.visible(window))
+  local shown = dropsShown(game)
+  deep_eq(shown.names, { "Hollow Test Keep" })
+  eq(string.find(shown.texts, "DUNGEONJOURNAL", 1, true), nil)
+  eq(string.find(shown.texts, "The drop log's zones", 1, true), nil)
+  eq(pickerLine(game, "Ember Vault"), nil)
+  is_true(string.find(shown.texts, "Add DungeonJournal's lists", 1, true) ~= nil)
+  local short = game.state(window).height
+  game.say("drops dj Ember Vault")
+  deep_eq(dropsShown(game).names, { "Ember Vault" })
+  eq(game.state(window).height, short)
+  -- plain /im drops: the drop log's zones alone again, as before the picker
+  game.say("drops")
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep" })
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
+test("without DungeonJournal the officer's drops window has no picker", function()
+  local game = loadForPicker({ noJournal = true })
+  game.say("drops")
+  local shown = dropsShown(game)
+  deep_eq(shown.names, { "Hollow Test Keep" })
+  eq(string.find(shown.texts, "DUNGEONJOURNAL", 1, true), nil)
+  eq(string.find(shown.texts, "The drop log's zones", 1, true), nil)
+  eq(string.find(shown.texts, "can't import", 1, true), nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)
+
+test("the drops window on screen follows the player's rank: the picker and its dungeons go when the rank is below the council's", function()
+  local game = loadForPicker()
+  game.say("drops")
+  local window = game.named.IntrepidManagerDrops
+  local tall = game.state(window).height
+  game.fire((pickerLine(game, "Ember Vault")), "OnClick", "LeftButton")
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep", "Ember Vault" })
+  game.client.guild = { name = "Test Guild", rank = "Member", index = 3 }
+  game.send("PLAYER_GUILD_UPDATE")
+  eq(pickerLine(game, "Ember Vault"), nil)
+  eq(logZonesBox(game), nil)
+  is_true(game.state(window).height < tall)
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep" }) -- (no dungeon the player cannot see or clear)
+  -- the rank back: the picker and the dungeon ticked come back
+  game.client.guild = { name = "Test Guild", rank = "Officer", index = 1 }
+  game.send("PLAYER_GUILD_UPDATE")
+  eq(game.state(select(2, pickerLine(game, "Ember Vault"))).checked, true)
+  deep_eq(dropsShown(game).names, { "Hollow Test Keep", "Ember Vault" })
+  eq(string.find(game.output(), "error", 1, true), nil)
+end)

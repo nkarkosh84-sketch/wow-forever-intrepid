@@ -536,9 +536,19 @@ local function getCouncilWindows()
     edit = function(action, row, value, done) historyEdit(windows, action, row, value, done) end,
     group = function(action, pick, done) historyGroup(windows, action, pick, done) end,
   }, { dock = windows.main.dock("history") })
+  -- The drops window's boxes change the choice (kept in memory for the game session) and the string at once.
   windows.drops = ns.UI.DropsWindow.new(kit, {
     journal = function(on)
       dropsChoice.includeJournal = on
+      windows.drops.update(dropsModel())
+    end,
+    logZones = function(on)
+      dropsChoice.logZones = on
+      windows.drops.update(dropsModel())
+    end,
+    dungeon = function(name, on)
+      if type(name) ~= "string" then return end
+      dropsChoice.dungeons[name] = on and true or nil
       windows.drops.update(dropsModel())
     end,
   })
@@ -585,9 +595,11 @@ local function wireCouncilWindows()
     repaintPanel()
     if councilWindows and councilWindows.voting.isShown() then councilWindows.voting.update(session.votingModel()) end
   end
-  -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank.
+  -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank. The drops window,
+  -- when it is on screen, shows or hides its DungeonJournal picker with them.
   local function refreshTabs()
     if councilWindows then councilWindows.main.refreshTabs() end
+    if councilWindows and councilWindows.drops.isShown() then councilWindows.drops.update(dropsModel()) end
   end
   hooks.onQueueChanged = function()
     refreshTabs()
@@ -660,10 +672,21 @@ local function wireCouncilWindows()
 end
 
 -- /im drops [list, all, <numbers> or dj <dungeon>]: the drops string for the Raid Desk's drop list import (core/Drops.lua), in the drops
--- window. Which zones it holds is remembered until the next /im drops.
-local DROPS_NOTICE = "The Raid Desk can't import drops strings yet."
+-- window. Which of the drop log's zones it holds is remembered until the next /im drops. The window's boxes are remembered for the
+-- game session, in memory only (never in the saved variables): whether the drop log's zones are in the string (logZones: ticked again
+-- by /im drops, all, <numbers> and Drop list; /im drops dj clears it), "Add DungeonJournal's lists" (includeJournal) and the dungeons
+-- ticked in the DungeonJournal picker (dungeons: the journal's name -> true; /im drops dj ticks its dungeon alone). The dungeons ticked
+-- go into the string while the picker shows, and without it only after /im drops dj (typed): a player who sees no picker gets the
+-- window as it was before it.
 local DAY = 86400
-dropsChoice = { days = 7, scope = "seen in the last 7 days", includeJournal = false }
+local LAST_DAYS = "seen in the last 7 days"
+dropsChoice = { days = 7, scope = LAST_DAYS, includeJournal = false, logZones = true, dungeons = {}, typed = false }
+
+-- Whether the drops window shows its DungeonJournal picker: to the loot master's tools (the Raid Desk tab's audience: the council's
+-- guild rank, Officer Alt, or higher, or a session of their own), when DungeonJournal is loaded.
+local function dropsPicker(dj)
+  return dj.available() and audience().lootMaster == true
+end
 
 local function journalOptions(dj)
   return { version = dj.version(), zoneFor = function(name)
@@ -672,25 +695,38 @@ local function journalOptions(dj)
   end }
 end
 
+-- The drops window's view-model: the drop log's zones (unless left out), the dungeons ticked as zones of their own (A to Z, after
+-- them), and the picker's lines when the picker shows.
 function dropsModel()
   local dj = getJournal()
   local at = GetServerTime()
+  local journalOn = dj.available()
+  local picker = dropsPicker(dj)
+  local lines = ns.Drops.journalRows(journalOn and dj.dungeons() or {}, dropsChoice.dungeons)
+  local extra = {}
+  for _, line in ipairs(lines) do
+    local zone = (picker or dropsChoice.typed) and line.ticked and dj.zone(line.name)
+    if zone then extra[#extra + 1] = zone end
+  end
+  local keys = dropsChoice.keys
+  if not dropsChoice.logZones then keys = {} end
   local options = {
     at = at, id = ns.Ids.dropsId(at, random), version = addonVersion(),
     dateOf = function(t) return date("!%Y-%m-%d", t) end,
-    keys = dropsChoice.keys, extra = dropsChoice.extra,
+    keys = keys, extra = extra,
   }
-  if not options.keys and dropsChoice.days then options.since = at - dropsChoice.days * DAY end
-  local journalOn = dj.available()
-  if journalOn and (dropsChoice.includeJournal or dropsChoice.extra) then
+  if not keys and dropsChoice.days then options.since = at - dropsChoice.days * DAY end
+  if journalOn and (dropsChoice.includeJournal or #extra > 0) then
     options.journal = journalOptions(dj)
     if not dropsChoice.includeJournal then options.journal.zoneFor = nil end
   end
   pcall(getDropLog().settle, at) -- the corpses held for their rolls longer than the wait count as creatures now
   local model, counts = ns.Drops.build(getDropLog().store(), options)
   local vm = {
-    zones = counts.zones, sources = counts.sources, seen = counts.seen, journal = counts.journal, scope = dropsChoice.scope,
-    journalAvailable = journalOn, includeJournal = dropsChoice.includeJournal and journalOn, notice = DROPS_NOTICE,
+    zones = counts.zones - counts.dungeons, dungeons = counts.dungeons, sources = counts.sources, seen = counts.seen,
+    journal = counts.journal, scope = dropsChoice.scope, logZones = dropsChoice.logZones,
+    journalAvailable = journalOn, includeJournal = dropsChoice.includeJournal and journalOn,
+    picker = picker and lines or nil,
   }
   if counts.zones > 0 then vm.text = ns.Drops.encode(model) end
   return vm
@@ -720,10 +756,14 @@ function runDrops(argument)
     out("/im drops 1 3 exports those zones; /im drops all exports every zone.")
     return
   end
+  -- The drop log's zones, ticked again (the dungeons ticked stay ticked; without the picker they stay out of the string).
+  local function logZones(keys, days, scope)
+    dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = keys, days, scope, true, false
+  end
   if word == "" then
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = nil, nil, 7, "seen in the last 7 days"
+    logZones(nil, 7, LAST_DAYS)
   elseif word == "all" then
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = nil, nil, nil, "(all of them)"
+    logZones(nil, nil, "(all of them)")
   elseif word == "dj" then
     local dj = getJournal()
     if not dj.available() then
@@ -736,7 +776,9 @@ function runDrops(argument)
       out("DungeonJournal has no dungeon called '" .. string.sub(string.gsub(rest, "|", ""), 1, 40) .. "'. /im dj list shows them.")
       return
     end
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = {}, { zone }, nil, "from DungeonJournal"
+    -- that dungeon alone, as before the picker; ticking the drop log's box adds the zones of the last 7 days
+    dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = nil, 7, LAST_DAYS, false, true
+    dropsChoice.dungeons = { [found] = true }
   elseif string.find(text, "^[%d%s,]+$") then
     local keys = {}
     for n in string.gmatch(text, "%d+") do
@@ -747,7 +789,7 @@ function runDrops(argument)
       end
       keys[#keys + 1] = zone.key
     end
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = keys, nil, nil, "picked"
+    logZones(keys, nil, "picked")
   else
     out("/im drops exports the zones seen in the last 7 days; /im drops list numbers the zones; /im drops 1 3 exports those; /im drops all every zone; /im drops dj <dungeon> DungeonJournal's list of one dungeon.")
     return
