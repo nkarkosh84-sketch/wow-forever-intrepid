@@ -401,7 +401,7 @@ end
 -- docked in its tabs (they open the main window on their tab), while the import, export, drops, answer, voting, bag picker and confirm
 -- windows stay windows of their own, and so does the question at the start of a session (what its awards are filed under).
 -- (councilWindows is declared above the priority sync, which repaints the main window when a copy comes in)
-local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
+local dropsChoice, dropsModel, repaintDrops -- the drops window's choice, view-model and repaint (/im drops, below)
 local runDrops, deskModel, openExport, setMinimapShown -- (below)
 -- The main window is new in 0.0.29 and not seen in the game yet. If the game refuses something in it, it is replaced by this stand-in:
 -- the loot session, history and version windows then open as windows of their own, as in 0.0.28, /im opens the loot session window
@@ -549,6 +549,7 @@ local function getCouncilWindows()
     dungeon = function(name, on)
       if type(name) ~= "string" then return end
       dropsChoice.dungeons[name] = on and true or nil
+      if dropsChoice.typed == name then dropsChoice.typed = false end -- the loot master's own tick now: remembered
       windows.drops.update(dropsModel())
     end,
   })
@@ -596,10 +597,10 @@ local function wireCouncilWindows()
     if councilWindows and councilWindows.voting.isShown() then councilWindows.voting.update(session.votingModel()) end
   end
   -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank. The drops window,
-  -- when it is on screen, shows or hides its DungeonJournal picker with them.
+  -- when it is on screen, shows or hides its DungeonJournal picker with them (repaintDrops, below).
   local function refreshTabs()
     if councilWindows then councilWindows.main.refreshTabs() end
-    if councilWindows and councilWindows.drops.isShown() then councilWindows.drops.update(dropsModel()) end
+    repaintDrops()
   end
   hooks.onQueueChanged = function()
     refreshTabs()
@@ -676,8 +677,9 @@ end
 -- game session, in memory only (never in the saved variables): whether the drop log's zones are in the string (logZones: ticked again
 -- by /im drops, all, <numbers> and Drop list; /im drops dj clears it), "Add DungeonJournal's lists" (includeJournal) and the dungeons
 -- ticked in the DungeonJournal picker (dungeons: the journal's name -> true; /im drops dj ticks its dungeon alone). The dungeons ticked
--- go into the string while the picker shows, and without it only after /im drops dj (typed): a player who sees no picker gets the
--- window as it was before it.
+-- go into the string while the picker shows, and without it only after /im drops dj (typed: that dungeon's name): a player who sees no
+-- picker gets the window as it was before it. The dungeon /im drops dj ticked is for its window only, as before the picker: the next
+-- /im drops, all, <numbers> or Drop list clears it again, unless its line in the picker was clicked since.
 local DAY = 86400
 local LAST_DAYS = "seen in the last 7 days"
 dropsChoice = { days = 7, scope = LAST_DAYS, includeJournal = false, logZones = true, dungeons = {}, typed = false }
@@ -695,6 +697,9 @@ local function journalOptions(dj)
   end }
 end
 
+-- Whether the drops window was last built with its picker (repaintDrops).
+local dropsPickerBuilt = false
+
 -- The drops window's view-model: the drop log's zones (unless left out), the dungeons ticked as zones of their own (A to Z, after
 -- them), and the picker's lines when the picker shows.
 function dropsModel()
@@ -702,6 +707,7 @@ function dropsModel()
   local at = GetServerTime()
   local journalOn = dj.available()
   local picker = dropsPicker(dj)
+  dropsPickerBuilt = picker
   local lines = ns.Drops.journalRows(journalOn and dj.dungeons() or {}, dropsChoice.dungeons)
   local extra = {}
   for _, line in ipairs(lines) do
@@ -732,6 +738,15 @@ function dropsModel()
   return vm
 end
 
+-- The player's audience may have changed (a session of their own began or went, or the guild told the rank): the drops window on
+-- screen is built again only when its picker shows or goes. Otherwise it keeps its string, so that a queue change does not take the
+-- loot master's selection of the string away.
+function repaintDrops()
+  if councilWindows and councilWindows.drops.isShown() and dropsPicker(getJournal()) ~= dropsPickerBuilt then
+    councilWindows.drops.update(dropsModel())
+  end
+end
+
 local function openDrops()
   local vm = dropsModel()
   getCouncilWindows().drops.open(vm)
@@ -756,8 +771,10 @@ function runDrops(argument)
     out("/im drops 1 3 exports those zones; /im drops all exports every zone.")
     return
   end
-  -- The drop log's zones, ticked again (the dungeons ticked stay ticked; without the picker they stay out of the string).
+  -- The drop log's zones, ticked again (the dungeons ticked in the picker stay ticked; without the picker they stay out of the
+  -- string), and the dungeon /im drops dj ticked cleared again.
   local function logZones(keys, days, scope)
+    if dropsChoice.typed then dropsChoice.dungeons[dropsChoice.typed] = nil end
     dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = keys, days, scope, true, false
   end
   if word == "" then
@@ -777,7 +794,7 @@ function runDrops(argument)
       return
     end
     -- that dungeon alone, as before the picker; ticking the drop log's box adds the zones of the last 7 days
-    dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = nil, 7, LAST_DAYS, false, true
+    dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = nil, 7, LAST_DAYS, false, found
     dropsChoice.dungeons = { [found] = true }
   elseif string.find(text, "^[%d%s,]+$") then
     local keys = {}
