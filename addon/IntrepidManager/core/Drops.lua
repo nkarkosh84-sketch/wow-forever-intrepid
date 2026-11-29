@@ -2,6 +2,7 @@
 -- (docs/design/drop-list-import.md, section 5). Pure Lua 5.1 with no client calls.
 --
 --   Drops.build(log, options)   the model of a drops string from the drop log's data (DropLog store) and, when asked, DungeonJournal's lists
+--   Drops.journalRows(dungeons, ticked)  the lines of the drops window's DungeonJournal picker, A to Z
 --   Drops.encode(model)         the string
 --   Drops.check(model)          the content checks the importer makes: { ok = true, rowErrors = { "zone:2", "zone:1/source:3" } }
 --                               or { ok = false, code = "E_PAYLOAD", message }
@@ -160,8 +161,10 @@ end
 --   version  the addon's version
 --   dateOf(t)  a server time as YYYY-MM-DD
 --   journal  { version = "2.0.3", zoneFor = function(zoneName) -> a candidate zone of game/DungeonJournal.lua, or nil }
---   extra    candidate zones of the journal to add as zones of their own (the loot master picked a dungeon)
--- Returns the model and counts: { zones, sources, seen, journal } (seen: items seen in the game; journal: journal ids carried).
+--   extra    candidate zones of the journal the loot master picked (the drops window's DungeonJournal picker, /im drops dj): each is
+--            a zone of its own, or, when the log's zones taken hold a zone of the same name, its lists go onto that zone
+-- Returns the model and counts: { zones, sources, seen, journal, dungeons } (seen: items seen in the game; journal: journal ids
+-- carried; dungeons: how many of the zones are `extra` zones of their own).
 function Drops.build(store, options)
   options = options or {}
   local dateOf = options.dateOf or function(t) return date("!%Y-%m-%d", t) end
@@ -181,7 +184,7 @@ function Drops.build(store, options)
       return a < b
     end)
   end
-  local counts = { zones = 0, sources = 0, seen = 0, journal = 0 }
+  local counts = { zones = 0, sources = 0, seen = 0, journal = 0, dungeons = 0 }
   local model = {
     schema = Drops.SCHEMA, id = options.id, at = options.at, by = "IntrepidManager/" .. string.sub(tostring(options.version or "unknown"), 1, 40),
     zones = {},
@@ -224,16 +227,26 @@ function Drops.build(store, options)
   end
 
   for _, journalZone in ipairs(options.extra or {}) do
-    local taken = false
+    local same
     for _, zone in ipairs(model.zones) do
-      if nameKey(zone.name) == nameKey(journalZone.name) then taken = true end
+      if not same and nameKey(zone.name) == nameKey(journalZone.name) then same = zone end
     end
-    if not taken then
-      local out = { name = journalZone.name, kind = "dungeon", players = journalZone.players or 5, sources = {} }
-      local carried = mergeJournal(out, journalZone)
+    if same then
+      -- the zone is in the string already (the log has it): the journal's lists go onto it, as "Add DungeonJournal's lists" puts them
+      local before = #same.sources
+      local carried = mergeJournal(same, journalZone)
+      counts.sources = counts.sources + #same.sources - before
       if carried > 0 then
         usedJournal = true
         counts.journal = counts.journal + carried
+      end
+    else
+      local out = { name = journalZone.name, kind = "dungeon", players = journalZone.players or 5, sources = {} }
+      local carried = mergeJournal(out, journalZone)
+      if carried > 0 and #model.zones < Drops.MAX_ZONES then
+        usedJournal = true
+        counts.journal = counts.journal + carried
+        counts.dungeons = counts.dungeons + 1
         addZone(out)
       end
     end
@@ -245,6 +258,27 @@ function Drops.build(store, options)
     model.journal = "ForeverDungeonJournal/unknown"
   end
   return model, counts
+end
+
+-- The lines of the drops window's DungeonJournal picker: every dungeon of the journal (game/DungeonJournal's dungeons(): name,
+-- bosses, items, partial) A to Z by its name, capitals aside, each ticked when `ticked` (a set: name -> true) holds its name.
+--   { { name, bosses, items, partial = true?, ticked = true? }, ... }
+function Drops.journalRows(dungeons, ticked)
+  local rows = {}
+  for _, entry in ipairs(type(dungeons) == "table" and dungeons or {}) do
+    if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+      rows[#rows + 1] = {
+        name = entry.name, bosses = tonumber(entry.bosses) or 0, items = tonumber(entry.items) or 0, partial = entry.partial == true or nil,
+        ticked = type(ticked) == "table" and ticked[entry.name] == true or nil,
+      }
+    end
+  end
+  table.sort(rows, function(a, b)
+    local la, lb = string.lower(a.name), string.lower(b.name)
+    if la ~= lb then return la < lb end
+    return a.name < b.name
+  end)
+  return rows
 end
 
 function Drops.encode(model)
