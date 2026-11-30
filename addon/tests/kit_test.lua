@@ -717,3 +717,48 @@ test("a window made without a host is the same as before: it has a frame of its 
   eq(window.dock, nil)
   deep_eq(game.env.UISpecialFrames, { "IntrepidPlain" })
 end)
+
+test("a dropdown: its button names the current choice, the list over the window marks it, a pick closes the list and is passed on", function()
+  local game, kit = setup()
+  local parent = game.env.CreateFrame("Frame", nil, game.env.UIParent)
+  parent:SetSize(400, 300)
+  parent:SetPoint("CENTER")
+  local picked = {}
+  local dd = kit.dropdown(parent, { width = 160, popupWidth = 220, lines = 3, prefix = "Zone: ",
+    pick = function(choice) picked[#picked + 1] = choice.id end })
+  dd.button:SetPoint("TOPLEFT", 4, -4)
+  local function shown(field)
+    local out = {}
+    for _, line in ipairs(dd.lines) do
+      if game.visible(line.frame) then out[#out + 1] = game.state(line[field]).text end
+    end
+    return out
+  end
+  dd.set({ { id = 1, text = "All zones", count = 5 }, { id = 2, text = "Hollow |Test", count = 3, current = true },
+    { id = 3, text = "No zone" } })
+  eq(game.state(dd.button).text, "Zone: Hollow ||Test")
+  eq(game.visible(dd.popup), false)
+  eq(game.state(dd.popup).strata, "FULLSCREEN_DIALOG")
+  game.fire(dd.button, "OnClick", "LeftButton")
+  is_true(dd.isOpen())
+  deep_eq(shown("text"), { "All zones", "Hollow ||Test", "No zone" })
+  deep_eq(shown("count"), { "5", "3", "" })
+  deep_eq({ game.visible(dd.lines[1].selected), game.visible(dd.lines[2].selected) }, { false, true })
+  eq(dd.list.view, 3 * kit.m.row)
+  game.fire(dd.lines[3].frame, "OnClick", "LeftButton")
+  deep_eq(picked, { 3 })
+  eq(dd.isOpen(), false)
+  -- the button again closes it without a pick; more choices than lines scroll; fewer lines hide the rest
+  game.fire(dd.button, "OnClick", "LeftButton")
+  game.fire(dd.button, "OnClick", "LeftButton")
+  eq(dd.isOpen(), false)
+  dd.set({ { id = 1, text = "A" }, { id = 2, text = "B" }, { id = 3, text = "C" }, { id = 4, text = "D", current = true } })
+  dd.open()
+  eq(dd.list.view, 3 * kit.m.row)
+  eq(dd.list.height, 4 * kit.m.row)
+  dd.set({ { id = 1, text = "Only", current = true } })
+  deep_eq(shown("text"), { "Only" })
+  eq(game.state(dd.popup).height, kit.m.row + kit.m.gap * 2)
+  deep_eq(picked, { 3 })
+  deep_eq(game.audit(), {})
+end)
