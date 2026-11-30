@@ -360,6 +360,34 @@ test("a copy that changes only a received date changes the priority (its receipt
   is_true(Night.signature(dated("2026-11-28").priorities[1], {}) ~= Night.signature(dated(nil).priorities[1], {}))
 end)
 
+test("a date only added or only dropped is no change: the first dated copy over a night held from before draft 8, and back", function()
+  local function dated(date, at)
+    return smallWith(function(model)
+      model.at = at or model.at
+      for _, p in ipairs(model.priorities) do
+        for _, line in ipairs(p.lines) do
+          if line.awarded then line.awardedAt = date end
+        end
+      end
+    end)
+  end
+  -- night-small before draft 8 (no dates), then the same night from a Raid Desk with draft 8
+  local copy = dated("2026-11-28", SCOPED_AT)
+  local d = Night.diff(held(dated(nil)), copy)
+  deep_eq(ids(d.changed), {})
+  eq(d.unchanged, 3)
+  local info = Night.summary(copy, SCOPED_AT + 60, nil, held(dated(nil)))
+  is_true(info.text:find("No changes.", 1, true) ~= nil)
+  is_true(info.text:find("changed", 1, true) == nil)
+  -- and a copy without dates over a night that has them (a build before 0.0.46 wrote it again)
+  deep_eq(ids(Night.diff(held(dated("2026-11-28")), dated(nil, SCOPED_AT)).changed), {})
+  -- a mark still counts: a new receipt with its date over a night with none is a change
+  local awarded = smallWith(function(model)
+    model.priorities[1].lines[2] = { k = 2, awarded = true, awardedAt = "2026-12-02" }
+  end)
+  deep_eq(ids(Night.diff(held(dated(nil)), awarded).changed), { "pr-blade" })
+end)
+
 test("Night.write carries each received date, with and without the council notes, and leaves out a wrong one", function()
   local result = smallWith(function(model)
     model.priorities[1].lines[1].awardedAt = "2026-11-28"

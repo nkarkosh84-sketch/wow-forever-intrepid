@@ -9,7 +9,7 @@
 -- Night.merge(held, result, at)      the night to keep after Import: the copy, plus what the addon had outside its scope
 -- Night.zonesFromText(night)         the zone names of a night a build before 0.0.44 imported, read once from the copy's text
 -- Night.covers(scope, row)           whether a priority or a boss is inside what a copy covers
--- Night.signature(priority, byK)     a priority's content as one string, its lines by roster id
+-- Night.signature(priority, byK, undated)  a priority's content as one string, its lines by roster id (undated: no received dates)
 -- Night.write(result, options)       the night string again, from the rows that passed the checks (options.notes = false: without the
 --                                    council notes), for the priority sync to pass a copy on
 --
@@ -328,8 +328,9 @@ end
 
 -- A priority's content as one string, with its character lines by roster id, so the same priority in two copies whose
 -- rosters are numbered differently compares equal. `rev` is left out: an award changes the marks and not the revision. A line's
--- received date (draft 8) counts as its mark does: a receipt moved to another night's award changes the priority.
-function Night.signature(priority, byK)
+-- received date (draft 8) counts as its mark does (a receipt moved to another night's award changes the priority), unless
+-- `undated` is true: then the dates are left out (Night.diff, for a priority one side dates no line of).
+function Night.signature(priority, byK, undated)
   local parts = {
     tostring(priority.item), tostring(priority.itemId), tostring(priority.encounter), tostring(priority.npcId),
     tostring(priority.zoneId), tostring(priority.note),
@@ -344,10 +345,19 @@ function Night.signature(priority, byK)
     else
       who = "t" .. tostring(line.text)
     end
-    parts[#parts + 1] = who .. (line.awarded and "+a" or "") .. (line.awardedAt and ("@" .. tostring(line.awardedAt)) or "")
-      .. (line.done and "+d" or "")
+    local date = not undated and line.awardedAt ~= nil and ("@" .. tostring(line.awardedAt)) or ""
+    parts[#parts + 1] = who .. (line.awarded and "+a" or "") .. date .. (line.done and "+d" or "")
   end
   return table.concat(parts, "\31")
+end
+
+-- Whether a priority dates any of its lines (draft 8). A copy from a Raid Desk before draft 8 dates none, and so does a night
+-- held from one.
+local function dated(priority)
+  for _, line in ipairs(priority.lines or {}) do
+    if type(line) == "table" and line.awardedAt ~= nil then return true end
+  end
+  return false
 end
 
 -- What a copy (result: Night.check's answer) changes in the night the addon has (held: the stored night). nil when there
@@ -355,7 +365,9 @@ end
 --   { added, changed, removed, kept = { priority, ... }, skipped = n, unchanged = n, older = true or false }
 -- added and changed are the copy's rows; removed and kept the held ones (kept: outside what the copy covers). skipped: held
 -- priorities the copy holds but could not read (they are in result.skipped already, and are not kept). older: the copy was
--- made before the night the addon has.
+-- made before the night the addon has. The received dates (draft 8) are compared only when both the held priority and the
+-- copy's date a line: a date only added (the first dated copy over a night held from before draft 8) or only dropped (a copy a
+-- build before 0.0.46 wrote again) is not a change.
 function Night.diff(held, result)
   if type(held) ~= "table" or held.phase ~= result.model.phase then return nil end
   local scope = result.model.scope
@@ -370,9 +382,10 @@ function Night.diff(held, result)
   for _, p in ipairs(result.priorities) do
     inCopy[p.id] = true
     local before = heldById[p.id]
+    local undated = before and not (dated(before) and dated(p))
     if not before then
       d.added[#d.added + 1] = p
-    elseif Night.signature(before, heldByK) ~= Night.signature(p, result.byK) then
+    elseif Night.signature(before, heldByK, undated) ~= Night.signature(p, result.byK, undated) then
       d.changed[#d.changed + 1] = p
     else
       d.unchanged = d.unchanged + 1
