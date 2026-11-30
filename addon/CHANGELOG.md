@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Zones named from their bosses** (build 0.0.45, ADDON-004 as proposed; the loot owner's check of 0.0.44 in the game). Only the Priorities tab changed; no new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).
+  - **A zone the copy does not name takes its name from its bosses:** the Raid Desk writes a boss as "Hollow Test Barrow · Grimtooth the Test Boss", so the zone's heading and its line in **Zone** say "Hollow Test Barrow" instead of "Zone 991". When its bosses name it in more than one way, the name most of them give wins (on a tie, the first A to Z), whatever is hidden or picked. A name the copy gives still comes first; a zone nothing names still says "Zone <id>".
+  - **A boss heading no longer repeats its zone:** under "Hollow Test Barrow" the boss is "GRIMTOOTH THE TEST BOSS", not "HOLLOW TEST BARROW · GRIMTOOTH THE TEST BOSS". A boss that names another zone, and every boss under No zone, keeps its whole text.
+  - A boss heading you closed in 0.0.44 under a zone without a name opens once (its heading has a new title); close it again and it stays closed.
+  - Not tried in the game yet.
+
 - **The Priorities tab by zone, with icons and headings that close** (build 0.0.44, ADDON-004 as proposed; the loot owner's decisions of 2026-11-30). Only the Priorities tab and the import (it keeps the copy's zone names) changed; no new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).
   - **Zone**, a dropdown at the top: All zones, every zone with a priority A to Z by the name the Raid Desk gives it ("Zone 991" when the copy names none), and No zone last (only when a priority has none), each with its count. A priority's zone is its own; else the zone of its boss (by the boss's id, else by its name when only one zone has a boss of that name). The choice is kept; a zone the copy no longer has shows All zones.
   - **Headings that close:** with All zones each zone is a heading with its bosses under it; with one zone, its bosses. A click on a heading closes or opens it (+ is closed, - open), and each counts the items it shows ("GRIMTOOTH THE TEST BOSS  3"). **Collapse all** closes every boss shown (the zones stay open and list their bosses) and **Expand all** opens every heading, as on the Raid Desk; each is off when it has nothing to do. The closed headings are kept (the newest 300).
