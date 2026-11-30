@@ -31,8 +31,10 @@
 --                     awards = { count, new, changed, hasNight, everything, left } (what /im export would hold),
 --                     drops = { zones, recent } (zones in the drop log, and of them those seen in the last 7 days) }
 --   importNight(), exportAwards(), drops()   the three buttons of the Raid Desk tab
---   prioritiesModel() the Priorities tab: { headline = "Copied 2 hours ago: 87 priorities." (core/PriorityView.headline),
---                     view = core/PriorityView.build's answer }
+--   prioritiesModel(state) the Priorities tab: { headline = "Copied 2 hours ago: 87 priorities." (core/PriorityView.headline),
+--                     view = core/PriorityView.rows's answer for `state` }, state being the window's choices as PriorityView.rows
+--                     takes them ({ zone, mine, hide, collapsed, during, openAll }); the window keeps them in settings.priorities
+--                     (core/PriorityView.prefs)
 --   councilModel()    the council beside the version list: { rank, names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil }
 --   settingsModel()   the Settings tab: { minimapShown, version, quick } (the council rank is fixed in the addon: the Group tab shows
 --                     it); quick = { on, choice ("night", "date" or "practice"), label (Custom's name) } for the loot master, nil for
@@ -45,8 +47,8 @@
 --                     Priorities tab (missing: it shows) (asked when the window opens, a tab is
 --                     picked, or main.refreshTabs() is called)
 --
--- options: settings (where the tab picked is kept: IntrepidManagerDB.settings), name (the global name, for Escape and the saved
--- position; default IntrepidManagerMain).
+-- options: settings (where the tab picked and the Priorities tab's choices are kept: IntrepidManagerDB.settings), name (the global
+-- name, for Escape and the saved position; default IntrepidManagerMain).
 --
 -- MainWindow.TABS, MainWindow.visibleTabs(audience), MainWindow.nightLine(model), MainWindow.awardsLine(awards),
 -- MainWindow.dropsLine(drops) and MainWindow.councilLines(model) are the tabs and the sentences, for the tests.
@@ -83,6 +85,16 @@ end
 
 local KEY_LINE = "Game Menu, Key Bindings, AddOns, Intrepid Manager."
 local HELP_LINE = "/im help lists the typed commands."
+
+-- The Priorities tab: its two checkboxes (the first as the Raid Desk's Loot priorities toolbar says it), the picture of an item the
+-- game has no icon for (game/CouncilSession's too), and why the list is empty (core/PriorityView.rows's `empty`).
+MainWindow.HIDE = "Hide completed & unassigned"
+MainWindow.MINE = "Only mine"
+MainWindow.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+MainWindow.EMPTY_WHY = {
+  mine = "You are on none of these lists.",
+  hide = "Every item here is completed or unassigned.",
+}
 
 -- Quick Session Mode in Settings: the loot owner's words (2026-11-17), with "until you log out or close WoW" as the login clears it.
 MainWindow.QUICK_TEXT = "Quick Session Mode chooses your selected session category for the remainder of your WoW session until you"
@@ -329,156 +341,308 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
-  -- Priorities (ADDON-004 as proposed): the guild's loot priorities the addon has, read only. Left: the items under their encounter;
-  -- right: the picked item, its council note (when the player may see it) and its lines in order, the player's own on a lighter
-  -- ground. "Only mine" keeps the items the player is on and has not received.
+  -- Priorities (ADDON-004 as proposed, the loot owner's decisions of 2026-11-30): the guild's loot priorities the addon has, read
+  -- only, painted from core/PriorityView.rows. Top: the zone dropdown, Collapse all and Expand all, the two checkboxes and the
+  -- headline. Left: a heading for each zone (with All zones) and each boss, each opening and closing with a click, and under them
+  -- the items, each with its icon; hovering an item shows the game's tooltip of it. Right: the picked item (its icon and the same
+  -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground.
+  -- The zone, the closed headings and both checkboxes are kept in settings.priorities (PriorityView.prefs); while Only mine is on
+  -- every heading starts open, and what is closed then lasts until it is turned off (PriorityView's collapse scope).
   local function buildPriorities(page, pageWidth, pageHeight)
-    local rowHeight = m.row
-    local leftWidth = roomy and 380 or 300
-    local boxWidth = 110
-    local top = pad + header + gap
+    local View = ns.PriorityView
+    if not View then return end -- (a /reload over 0.0.40: the tab does not show until the game restarts)
+    local prefs = View.prefs(settings)
+    local cs = { saved = prefs.collapsed, scope = "", during = {} }
+    local view = View.rows(nil)
+    local picked -- the id of the item on the right
+
+    local zoneHeight, bossHeight, itemHeight = m.itemRow, m.row + 2, m.itemRow -- (an item's icon is as tall as its row)
+    local leftWidth = roomy and 400 or 320
+    local zoneWidth, allWidth = roomy and 230 or 190, roomy and 104 or 88
+    local toolTop = pad
+    local top = toolTop + m.button + gap * 2
     local listHeight = pageHeight - top - pad
     local rightX = pad + leftWidth + gap * 2
     local rightWidth = pageWidth - rightX - pad
+    local titleSize = m.itemRow
+    local titleWidth = rightWidth - titleSize - gap
     local noteLines = 3
-    local linesTop = top + header + 2 + noteLines * header + gap
-    local headline = line(page, "", pad, pad, pageWidth - pad * 2 - boxWidth - gap, "muted")
-    local mineBox = kit.check(page, "Only mine")
-    mineBox:SetPoint("TOPLEFT", pageWidth - pad - boxWidth, -(pad - math.floor((m.check - header) / 2)))
-    local items = kit.scrollList(page, leftWidth, listHeight)
+    local linesTop = top + titleSize + 2 + noteLines * header + gap
+    local rowWidth = leftWidth - m.bar - 2
+    local indent, markerWidth = roomy and 14 or 10, roomy and 12 or 10
+    -- (kit.fit counts the text font's characters: a zone's name is in the bigger title font, a boss's in capitals)
+    local zoneFit, bossFit = roomy and 0.75 or 0.83, 0.85
+    local numberWidth = 26
+    local nameWidth = rightWidth - m.bar - 2 - numberWidth - gap * 3
+
+    -- The top: the zone dropdown, Collapse all, Expand all, the two checkboxes, and the headline at the right.
+    local paint, paintRows, paintRight, items -- (below)
+    local zoneDrop = kit.dropdown(page, { width = zoneWidth, popupWidth = zoneWidth + (roomy and 80 or 70), prefix = "Zone: ",
+      pick = function(choice)
+        prefs.zone = choice.id
+        items.scrollTo(0)
+        paint()
+      end })
+    zoneDrop.button:SetPoint("TOPLEFT", pad, -toolTop)
+    local collapseButton = kit.button(page, "Collapse all", { width = allWidth })
+    collapseButton:SetPoint("LEFT", zoneDrop.button, "RIGHT", gap * 2, 0)
+    local expandButton = kit.button(page, "Expand all", { width = allWidth })
+    expandButton:SetPoint("LEFT", collapseButton, "RIGHT", gap, 0)
+    -- (a box's label as wide as its text, so the next control follows it)
+    local function labelWidth(label, text)
+      local ok, width = pcall(function() return label:GetStringWidth() end)
+      if ok and type(width) == "number" and width > 0 then return math.ceil(width) + 2 end
+      return math.ceil(#text * (roomy and 7.5 or 6.5))
+    end
+    local hideBox = kit.check(page, MainWindow.HIDE)
+    hideBox:SetPoint("LEFT", expandButton, "RIGHT", gap * 4, 0)
+    local hideWidth = labelWidth(hideBox.label, MainWindow.HIDE)
+    hideBox.label:SetWidth(hideWidth)
+    local mineBox = kit.check(page, MainWindow.MINE)
+    mineBox:SetPoint("LEFT", hideBox.label, "RIGHT", gap * 3, 0)
+    local mineWidth = labelWidth(mineBox.label, MainWindow.MINE)
+    mineBox.label:SetWidth(mineWidth)
+    local toolRight = pad + zoneWidth + gap * 2 + allWidth * 2 + gap + gap * 4 + m.check + 2 + hideWidth + gap * 3 + m.check + 2 + mineWidth
+    local headlineWidth = math.max(40, pageWidth - pad - toolRight - gap * 4)
+    local headline = kit.label(page, "", { color = colors.muted, width = headlineWidth, justify = "RIGHT" })
+    headline:SetPoint("RIGHT", page, "TOPRIGHT", -pad, -(toolTop + math.floor(m.button / 2)))
+
+    -- Left: the headings and items.
+    items = kit.scrollList(page, leftWidth, listHeight)
     items.frame:SetPoint("TOPLEFT", pad, -top)
     kit.fill(items.frame, colors.panelAlt)
     local itemsEmpty = kit.label(items.content, "", { color = colors.muted, width = leftWidth - 20 })
     itemsEmpty:SetPoint("TOPLEFT", gap, -4)
-    local title = line(page, "", rightX, top, rightWidth, "gold")
+
+    -- Right: the picked item's icon and name (hover: its tooltip), its council note, its lines.
+    local titleIcon = page:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetSize(titleSize, titleSize)
+    titleIcon:SetPoint("TOPLEFT", rightX, -top)
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- (an icon file has a thin frame of its own)
+    local title = kit.label(page, "", { font = "gold", width = titleWidth })
+    title:SetPoint("LEFT", titleIcon, "RIGHT", gap, 0)
+    local titleHit = CreateFrame("Frame", nil, page)
+    titleHit:SetSize(rightWidth, titleSize)
+    titleHit:SetPoint("TOPLEFT", rightX, -top)
+    titleHit:EnableMouse(true)
     local note = kit.label(page, "", { color = colors.muted, width = rightWidth, wrap = true })
-    note:SetPoint("TOPLEFT", rightX, -(top + header + 2))
+    note:SetPoint("TOPLEFT", rightX, -(top + titleSize + 2))
     note:SetMaxLines(noteLines)
     local lines = kit.scrollList(page, rightWidth, pageHeight - linesTop - pad)
     lines.frame:SetPoint("TOPLEFT", rightX, -linesTop)
     kit.fill(lines.frame, colors.panelAlt)
     local itemRows, lineRows = {}, {}
-    local textWidth = leftWidth - m.bar - 2 - gap * 2
-    local numberWidth = 26
-    local nameWidth = rightWidth - m.bar - 2 - numberWidth - gap * 3
-    local mineOnly, picked = false, nil
-    local view = { groups = {} }
-    parts.priorities = { headline = headline, mine = mineBox, items = items, itemsEmpty = itemsEmpty, title = title, note = note,
+    parts.priorities = { headline = headline, zone = zoneDrop, collapse = collapseButton, expand = expandButton, hide = hideBox,
+      mine = mineBox, items = items, itemsEmpty = itemsEmpty, titleIcon = titleIcon, title = title, titleHit = titleHit, note = note,
       lines = lines, itemRows = itemRows, lineRows = lineRows }
 
-    local paintLines -- (below)
+    -- An item's picture: the game's icon by its id, else the question mark. When the game has no picture for the id yet, it is
+    -- asked for the item, and the list is painted again when GET_ITEM_INFO_RECEIVED says the item came.
+    local waiting, asked = {}, {}
+    local events = CreateFrame("Frame", nil, page)
+    events:Hide() -- (a hidden frame still gets its events; it draws nothing)
+    parts.priorities.events = events
+    local listening = false
+    local function listen(on)
+      if on == listening then return end
+      listening = on
+      if on then events:RegisterEvent("GET_ITEM_INFO_RECEIVED") else events:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+    end
+    local function iconOf(itemId)
+      if type(itemId) ~= "number" then return MainWindow.QUESTION_MARK end
+      local ok, icon = pcall(function() return C_Item.GetItemIconByID(itemId) end)
+      if ok and icon then return icon end
+      if ok then
+        waiting[itemId] = true
+        if not asked[itemId] then
+          asked[itemId] = true
+          pcall(function() C_Item.RequestLoadItemDataByID(itemId) end)
+        end
+        listen(true)
+      end
+      return MainWindow.QUESTION_MARK
+    end
+    events:SetScript("OnEvent", kit.safe(function(_, _, itemId)
+      if not waiting[itemId] then return end
+      waiting[itemId] = nil
+      if next(waiting) == nil then listen(false) end
+      if page:IsVisible() then
+        paintRows()
+        paintRight()
+      end
+    end))
 
-    local function itemRow(i)
+    -- The tooltip of an item: the game's own when it knows the item (C_Item.GetItemInfoInstant), else the item's name.
+    local function knownItem(itemId)
+      if type(itemId) ~= "number" then return false end
+      local ok, answer = pcall(function() return C_Item.GetItemInfoInstant(itemId) end)
+      if not ok then return true end -- (no way to ask: try the item's link)
+      return answer ~= nil
+    end
+    local function showTip(owner, item, below)
+      if not (item and GameTooltip) then return end
+      if below then
+        GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+        GameTooltip:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+      else
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT") -- (beside the list)
+      end
+      if knownItem(item.itemId) then
+        GameTooltip:SetHyperlink("item:" .. string.format("%.0f", item.itemId))
+      else
+        GameTooltip:SetText((string.gsub(tostring(item.item), "|", "||")), colors.gold[1], colors.gold[2], colors.gold[3])
+      end
+      GameTooltip:Show()
+    end
+    local function hideTip()
+      if GameTooltip then GameTooltip:Hide() end
+    end
+
+    local function pickedItem()
+      local first
+      for _, item in ipairs(view.items or {}) do
+        if item.id == picked then return item end
+        first = first or item
+      end
+      picked = first and first.id or nil
+      return first
+    end
+
+    local function clicked(entry)
+      local row = entry.row
+      if not row then return end
+      if row.kind == "item" then
+        picked = row.id
+        paintRows()
+        paintRight()
+        return
+      end
+      cs = View.closingIn(cs, View.collapseScope(prefs.mine), { row.key }, not row.closed)
+      prefs.collapsed = cs.saved
+      paint()
+    end
+
+    -- One line of the list, for a heading or an item (the lines are made once and painted again).
+    local function rowEntry(i)
       local entry = itemRows[i]
       if entry then return entry end
       entry = { frame = CreateFrame("Button", nil, items.content) }
-      entry.frame:SetSize(leftWidth - m.bar - 2, rowHeight)
-      entry.frame:SetPoint("TOPLEFT", 0, -(i - 1) * rowHeight)
+      entry.frame:SetSize(rowWidth, itemHeight)
       entry.ground = kit.fill(entry.frame, colors.panel)
-      entry.picked = kit.fill(entry.frame, colors.selected, "ARTWORK")
+      entry.picked = kit.fill(entry.frame, colors.selected, "BORDER")
       entry.hover = kit.fill(entry.frame, colors.hover, "HIGHLIGHT")
-      entry.label = kit.label(entry.frame, "", { width = textWidth })
-      entry.label:SetPoint("LEFT", gap, 0)
-      entry.heading = kit.label(entry.frame, "", { font = "gold", width = textWidth })
-      entry.heading:SetPoint("LEFT", gap, 0)
-      entry.frame:SetScript("OnClick", kit.safe(function()
-        if entry.item then
-          picked = entry.item.id
-          paintLines()
-        end
+      entry.marker = kit.label(entry.frame, "", { font = "gold", justify = "CENTER", width = markerWidth })
+      entry.zoneTitle = kit.label(entry.frame, "", { font = "title", width = rowWidth })
+      entry.bossTitle = kit.label(entry.frame, "", { font = "gold", width = rowWidth })
+      entry.icon = entry.frame:CreateTexture(nil, "ARTWORK")
+      entry.icon:SetSize(itemHeight, itemHeight)
+      entry.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+      entry.label = kit.label(entry.frame, "", { width = rowWidth })
+      entry.frame:SetScript("OnClick", kit.safe(function() clicked(entry) end))
+      entry.frame:SetScript("OnEnter", kit.safe(function(owner)
+        if entry.row and entry.row.kind == "item" then showTip(owner, entry.row) end
       end))
+      entry.frame:SetScript("OnLeave", kit.safe(hideTip))
       itemRows[i] = entry
       return entry
     end
 
-    local function lineRow(i)
-      local entry = lineRows[i]
-      if entry then return entry end
-      entry = { frame = CreateFrame("Frame", nil, lines.content) }
-      entry.frame:SetSize(rightWidth - m.bar - 2, rowHeight)
-      entry.frame:SetPoint("TOPLEFT", 0, -(i - 1) * rowHeight)
-      entry.ground = kit.fill(entry.frame, colors.panel)
-      entry.number = kit.label(entry.frame, "", { width = numberWidth, justify = "RIGHT", color = colors.muted })
-      entry.number:SetPoint("LEFT", 0, 0)
-      entry.name = kit.label(entry.frame, "", { width = nameWidth })
-      entry.name:SetPoint("LEFT", entry.number, "RIGHT", gap, 0)
-      lineRows[i] = entry
-      return entry
+    local function place(region, x, width)
+      region:ClearAllPoints()
+      region:SetPoint("LEFT", x, 0)
+      if width then region:SetWidth(width) end
     end
 
-    -- The items that show (every one, or only the player's), as rows: a heading for each encounter, then its items.
-    local function shownRows()
-      local rows = {}
-      for _, group in ipairs(view.groups or {}) do
-        local first = true
-        for _, item in ipairs(group.items) do
-          if not mineOnly or item.mine then
-            if first then
-              rows[#rows + 1] = { heading = group.title }
-              first = false
-            end
-            rows[#rows + 1] = { item = item }
-          end
-        end
-      end
-      return rows
-    end
+    local function setColor(region, color) region:SetTextColor(color[1], color[2], color[3]) end
 
-    local function pickedItem(rows)
-      local firstItem
-      for _, row in ipairs(rows) do
-        if row.item then
-          if row.item.id == picked then return row.item end
-          firstItem = firstItem or row.item
-        end
-      end
-      picked = firstItem and firstItem.id or nil
-      return firstItem
-    end
-
-    function paintLines()
-      local rows = shownRows()
-      local item = pickedItem(rows)
-      for i, row in ipairs(rows) do
-        local entry = itemRow(i)
-        entry.frame:Show()
-        entry.item = row.item
-        if row.heading then
-          -- (Raid Desk text: cut, and every "|" doubled so the game shows it as typed; upper case first, so "|n" stays as typed)
-          entry.heading:SetText(kit.fitAround("", string.upper(row.heading), "", textWidth))
-          entry.heading:Show()
-          entry.label:SetText("")
-          entry.picked:Hide()
-          entry.frame:EnableMouse(false)
+    function paintRows()
+      local item = pickedItem()
+      local y, nth = 0, 0
+      for i, row in ipairs(view.rows or {}) do
+        local entry = rowEntry(i)
+        entry.row = row
+        local level = row.level or 0
+        local height, ground
+        if row.kind == "item" then
+          height = itemHeight
+          nth = nth + 1
+          -- (the icon lines up with the name of the boss above)
+          local iconX = gap + math.max(0, level - 1) * indent + markerWidth + 2
+          local nameX = iconX + itemHeight + gap
+          place(entry.icon, iconX)
+          entry.icon:SetTexture(iconOf(row.itemId))
+          place(entry.label, nameX, rowWidth - nameX - gap)
+          -- (Raid Desk text: cut, and every "|" doubled so the game shows it as typed)
+          entry.label:SetText(kit.fitAround("", row.item, "", rowWidth - nameX - gap))
+          setColor(entry.label, row.mine and colors.good or colors.text)
+          entry.picked:SetShown(item ~= nil and row.id == item.id)
+          ground = nth % 2 == 1 and colors.panel or colors.panelAlt
         else
-          entry.heading:Hide()
-          entry.label:SetText(kit.fitAround("", row.item.item, "", textWidth))
-          local color = row.item.mine and colors.good or colors.text
-          entry.label:SetTextColor(color[1], color[2], color[3])
-          entry.picked:SetShown(item ~= nil and row.item.id == item.id)
-          entry.frame:EnableMouse(true)
+          nth = 0
+          local zone = row.kind == "zone"
+          height = zone and zoneHeight or bossHeight
+          local x = gap + level * indent
+          place(entry.marker, x)
+          entry.marker:SetText(row.closed and "+" or "-")
+          local label, other = entry.bossTitle, entry.zoneTitle
+          if zone then label, other = entry.zoneTitle, entry.bossTitle end
+          local textX = x + markerWidth + 2
+          local width = rowWidth - textX - gap
+          place(label, textX, width)
+          -- (a boss in capitals, upper case first so that a "|n" typed stays as typed; the count of items shown after it)
+          local text = zone and tostring(row.title) or string.upper(tostring(row.title))
+          label:SetText(kit.fitAround("", text, "  " .. string.format("%.0f", row.count or 0),
+            math.floor(width * (zone and zoneFit or bossFit))))
+          other:SetText("")
+          entry.picked:Hide()
+          ground = zone and colors.line or colors.track
         end
-        local ground = i % 2 == 1 and colors.panel or colors.panelAlt
+        local isItem = row.kind == "item"
+        entry.icon:SetShown(isItem)
+        entry.label:SetShown(isItem)
+        entry.marker:SetShown(not isItem)
+        entry.zoneTitle:SetShown(row.kind == "zone")
+        entry.bossTitle:SetShown(row.kind == "boss")
         entry.ground:SetColorTexture(ground[1], ground[2], ground[3], 1)
+        entry.frame:ClearAllPoints()
+        entry.frame:SetPoint("TOPLEFT", 0, -y)
+        entry.frame:SetHeight(height)
+        entry.frame:Show()
+        y = y + height
       end
-      for i = #rows + 1, #itemRows do
+      for i = #(view.rows or {}) + 1, #itemRows do
         itemRows[i].frame:Hide()
-        itemRows[i].item = nil
+        itemRows[i].row = nil
       end
-      items.setContentHeight(#rows * rowHeight)
-      local any = (view.count or 0) > 0
-      itemsEmpty:SetText(#rows == 0 and any and mineOnly and "You are on none of these lists." or "")
+      items.setContentHeight(y)
+      local why = view.empty and MainWindow.EMPTY_WHY[view.empty] or ""
+      itemsEmpty:SetText(kit.fit(why, leftWidth - 20))
+    end
 
-      title:SetText(item and kit.fitAround("", item.item, "", rightWidth) or "")
+    function paintRight()
+      local item = pickedItem()
+      titleIcon:SetShown(item ~= nil)
+      if item then titleIcon:SetTexture(iconOf(item.itemId)) end
+      title:SetText(item and kit.fitAround("", item.item, "", titleWidth) or "")
       note:SetText(item and item.note and (string.gsub(item.note, "|", "||")) or "")
       local lineCount = item and #item.lines or 0
       for i = 1, lineCount do
-        local row, entry = item.lines[i], lineRow(i)
+        local row, entry = item.lines[i], lineRows[i]
+        if not entry then
+          entry = { frame = CreateFrame("Frame", nil, lines.content) }
+          entry.frame:SetSize(rightWidth - m.bar - 2, m.row)
+          entry.frame:SetPoint("TOPLEFT", 0, -(i - 1) * m.row)
+          entry.ground = kit.fill(entry.frame, colors.panel)
+          entry.number = kit.label(entry.frame, "", { width = numberWidth, justify = "RIGHT", color = colors.muted })
+          entry.number:SetPoint("LEFT", 0, 0)
+          entry.name = kit.label(entry.frame, "", { width = nameWidth })
+          entry.name:SetPoint("LEFT", entry.number, "RIGHT", gap, 0)
+          lineRows[i] = entry
+        end
         entry.frame:Show()
         entry.number:SetText(tostring(row.n))
         -- the next line in gold, as the Raid Desk's TOP PICK or NEXT UP
-        local numberColor = row.n == item.next and colors.gold or colors.muted
-        entry.number:SetTextColor(numberColor[1], numberColor[2], numberColor[3])
+        setColor(entry.number, row.n == item.next and colors.gold or colors.muted)
         local after = ""
         if row.awarded then after = " (received)" elseif row.done then after = " (done)" end
         entry.name:SetText(kit.fitAround("", row.text, after, nameWidth))
@@ -488,26 +652,64 @@ function MainWindow.new(kit, callbacks, options)
         elseif row.class then
           color = ns.UI.Kit.classColor(row.class)
         end
-        entry.name:SetTextColor(color[1], color[2], color[3])
+        setColor(entry.name, color)
         local ground = row.me and colors.selected or (i % 2 == 1 and colors.panel or colors.panelAlt)
         entry.ground:SetColorTexture(ground[1], ground[2], ground[3], 1)
       end
       for i = lineCount + 1, #lineRows do lineRows[i].frame:Hide() end
-      lines.setContentHeight(lineCount * rowHeight)
+      lines.setContentHeight(lineCount * m.row)
     end
 
-    mineBox:SetScript("OnClick", kit.safe(function()
-      mineOnly = mineBox:GetChecked() == true
-      items.scrollTo(0)
-      paintLines()
+    -- Ask for the list as the choices are now, and paint all of it.
+    function paint()
+      zoneDrop.close()
+      local scope = View.collapseScope(prefs.mine)
+      cs = View.enteringScope(cs, scope)
+      local model = ask("prioritiesModel", { zone = prefs.zone, mine = prefs.mine, hide = prefs.hide, collapsed = cs.saved,
+        during = cs.during, openAll = scope ~= "" }) or {}
+      view = type(model.view) == "table" and model.view or View.rows(nil)
+      headline:SetText(kit.fit(tostring(model.headline or ""), headlineWidth))
+      hideBox:SetChecked(prefs.hide == true)
+      mineBox:SetChecked(prefs.mine == true)
+      local choices = {}
+      for _, zone in ipairs(view.zones or {}) do
+        choices[#choices + 1] = { id = zone.id, text = zone.title, count = zone.id == nil and view.count or zone.count,
+          current = zone.id == view.zone }
+      end
+      zoneDrop.set(choices)
+      collapseButton:SetEnabled(not view.allClosed and #(view.collapseKeys or {}) > 0)
+      expandButton:SetEnabled(not view.noneClosed)
+      paintRows()
+      paintRight()
+    end
+
+    collapseButton:SetScript("OnClick", kit.safe(function()
+      cs = View.closingIn(cs, View.collapseScope(prefs.mine), view.collapseKeys or {}, true)
+      prefs.collapsed = cs.saved
+      paint()
     end))
+    expandButton:SetScript("OnClick", kit.safe(function()
+      cs = View.closingIn(cs, View.collapseScope(prefs.mine), view.expandKeys or {}, false)
+      prefs.collapsed = cs.saved
+      paint()
+    end))
+    hideBox:SetScript("OnClick", kit.safe(function()
+      prefs.hide = hideBox:GetChecked() == true or nil
+      items.scrollTo(0)
+      paint()
+    end))
+    mineBox:SetScript("OnClick", kit.safe(function()
+      prefs.mine = mineBox:GetChecked() == true or nil
+      items.scrollTo(0)
+      paint()
+    end))
+    titleHit:SetScript("OnEnter", kit.safe(function(owner) showTip(owner, pickedItem(), true) end))
+    titleHit:SetScript("OnLeave", kit.safe(hideTip))
+    page:HookScript("OnHide", function()
+      zoneDrop.close()
+    end)
 
-    painters.priorities = function()
-      local model = ask("prioritiesModel") or {}
-      view = type(model.view) == "table" and model.view or { groups = {} }
-      headline:SetText(kit.fit(tostring(model.headline or ""), pageWidth - pad * 2 - boxWidth - gap))
-      paintLines()
-    end
+    painters.priorities = paint
   end
 
   -- The council, beside the version list: the rank, the names in the group on it, why only the loot master votes.

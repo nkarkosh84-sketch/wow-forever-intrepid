@@ -1592,3 +1592,95 @@ test("on the whole addon a queue change keeps the drops window's string; a chang
   eq(string.find(game.output(), "error", 1, true), nil)
   eq(string.find(raider.output(), "error", 1, true), nil)
 end)
+
+-------------------------------------------------------------------------------------------------------------
+-- The Priorities tab on the whole addon (ADDON-004 as proposed): IntrepidManager.lua's model for the window's choices, and the
+-- choices in the saved variables over a /reload.
+-------------------------------------------------------------------------------------------------------------
+
+-- A night as the addon keeps it, two named zones; the player (Jorren Ashvale) is on the blade.
+local function prioritiesNight()
+  return {
+    id = "n-prio00000001", at = 1796866200 - 7200, phase = 2,
+    zones = { { zoneId = 991, name = "Hollow Test Barrow" }, { zoneId = 992, name = "Sunken Fixture Halls" } },
+    roster = { { k = 1, id = "r-jorren", name = "Jorren", surname = "Ashvale", class = "Warrior" },
+      { k = 2, id = "r-mirelle", name = "Mirelle", surname = "Dunmore", class = "Mage" } },
+    bosses = { { npcId = 990001, name = "Grimtooth the Test Boss", zoneId = 991 }, { npcId = 990003, name = "Mordrek the Late", zoneId = 992 } },
+    priorities = {
+      { id = "pr-blade", item = "Blade of the Fixture", itemId = 900101, zoneId = 991, npcId = 990001, encounter = "Grimtooth the Test Boss",
+        note = "Tanks first", lines = { { k = 1 } } },
+      { id = "pr-shawl", item = "Shawl of Finished Business", itemId = 900104, zoneId = 991, npcId = 990001,
+        encounter = "Grimtooth the Test Boss", lines = { { k = 2, awarded = true } } },
+      { id = "pr-boots", item = "Boots of the Hollow", itemId = 900106, zoneId = 992, npcId = 990003, encounter = "Mordrek the Late",
+        lines = { { k = 2 } } },
+    },
+  }
+end
+
+-- How many visible font strings say `words` (an item picked shows in the list and as the title on the right).
+local function timesOnScreen(game, words)
+  local n = 0
+  for _, widget in ipairs(game.frames) do
+    for _, region in ipairs(game.state(widget).regions) do
+      local state = game.state(region)
+      if state.kind == "FontString" and state.text == words and game.visible(region) then n = n + 1 end
+    end
+  end
+  return n
+end
+
+test("on the whole addon the Priorities tab shows the night for the choices made, and a /reload brings the choices back", function()
+  local game = loadWithMain({ prepare = function(g) g.env.IntrepidManagerDB = { night = prioritiesNight() } end })
+  game.say("")
+  game.fire(tabButton(game, "Priorities"), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Copied 2 hours ago: 3 priorities.") ~= nil)
+  is_true(onScreen(game, "Hollow Test Barrow  2") ~= nil)
+  is_true(onScreen(game, "GRIMTOOTH THE TEST BOSS  2") ~= nil)
+  local _, blade = onScreen(game, "Blade of the Fixture")
+  is_true(blade ~= nil)
+  is_true(onScreen(game, "Tanks first") ~= nil) -- (everyone sees the council notes: PriorityView.AUDIENCE)
+  -- the zone dropdown: Sunken Fixture Halls
+  game.fire(buttonWith(game, "Zone: All zones"), "OnClick", "LeftButton")
+  local _, line = onScreen(game, "Sunken Fixture Halls")
+  game.fire(line, "OnClick", "LeftButton")
+  is_true(buttonWith(game, "Zone: Sunken Fixture Halls") ~= nil)
+  eq(onScreen(game, "Blade of the Fixture"), nil)
+  -- a heading closed, and Hide completed & unassigned
+  local _, boss = onScreen(game, "MORDREK THE LATE  1")
+  eq(timesOnScreen(game, "Boots of the Hollow"), 2)
+  game.fire(boss, "OnClick", "LeftButton")
+  eq(timesOnScreen(game, "Boots of the Hollow"), 1) -- (the title on the right only)
+  local hide = game.state(onScreen(game, "Hide completed & unassigned")).points[1].relativeTo -- (a box's label sits right of it)
+  eq(game.state(hide).kind, "CheckButton")
+  hide:SetChecked(true)
+  game.fire(hide, "OnClick", "LeftButton")
+  deep_eq(game.env.IntrepidManagerDB.settings.priorities, { zone = 992, collapsed = { "b:992|mordrek the late" }, hide = true })
+  -- /reload: the game writes the file and the addon loads again on what it wrote
+  local saved = Saved.roundTrip(game.env.IntrepidManagerDB)
+  local again = loadWithMain({ prepare = function(g) g.env.IntrepidManagerDB = saved end })
+  again.say("")
+  is_true(again.visible(again.named.IntrepidManagerMain))
+  is_true(buttonWith(again, "Zone: Sunken Fixture Halls") ~= nil) -- (the window opens on the tab picked last: Priorities)
+  is_true(onScreen(again, "MORDREK THE LATE  1") ~= nil)
+  eq(timesOnScreen(again, "Boots of the Hollow"), 1)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  eq(string.find(again.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+  deep_eq(again.audit(), {})
+end)
+
+test("on the whole addon a raider's Priorities tab shows the same night, Only mine follows the player's own name", function()
+  local game = loadWithMain({ raider = true, prepare = function(g) g.env.IntrepidManagerDB = { night = prioritiesNight() } end })
+  game.say("")
+  game.fire(tabButton(game, "Priorities"), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Boots of the Hollow") ~= nil)
+  local mine = game.state(onScreen(game, "Only mine")).points[1].relativeTo
+  eq(game.state(mine).kind, "CheckButton")
+  mine:SetChecked(true)
+  game.fire(mine, "OnClick", "LeftButton")
+  eq(timesOnScreen(game, "Blade of the Fixture"), 2) -- Jorren Ashvale's, picked
+  eq(timesOnScreen(game, "Boots of the Hollow"), 0)
+  eq(game.env.IntrepidManagerDB.settings.priorities.mine, true)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)

@@ -3,7 +3,7 @@
 -- loot session panel, the loot history and the version list docked in the main window as the addon docks them; the models are
 -- invented (ui/Sample.lua). Invented names only.
 
-local FILES = { "core/Names", "core/Council", "core/History", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/SessionPanel", "ui/HistoryWindow",
+local FILES = { "core/Names", "core/Council", "core/History", "core/PriorityView", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/SessionPanel", "ui/HistoryWindow",
   "ui/VersionWindow", "ui/MainWindow", "ui/MinimapButton" }
 
 return function(story)

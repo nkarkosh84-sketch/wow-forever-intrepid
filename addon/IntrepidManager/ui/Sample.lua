@@ -311,50 +311,75 @@ function Sample.council(rank)
   return { rank = rank or "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore", "Garrick Vole" } }
 end
 
--- The Priorities tab on invented data (core/PriorityView's model): three encounters, eight items; the player is Mirelle Dunmore.
-function Sample.priorities()
-  local roster = Sample.roster(20)
-  local function player(i, extra)
-    local line = { kind = "player", text = roster[i].name, class = roster[i].class }
-    for key, value in pairs(extra or {}) do line[key] = value end
-    return line
+-- The Priorities tab on invented data: a night as the addon keeps it (game/Exchange's db.night), in two named zones, one zone the
+-- copy does not name ("Zone 993") and no zone; every kind of list (received, finished notes, an open note only, nobody listed,
+-- everyone received, typed by hand without an item id). Sample.ITEM_ICONS are pictures for its invented item ids (a stand-in
+-- C_Item.GetItemIconByID gives them in the storyboards).
+local DOT = " \194\183 " -- the Raid Desk writes an encounter as "<zone> . <boss>"
+Sample.ITEM_ICONS = {
+  [900101] = "Interface\\Icons\\INV_Sword_27", [900102] = "Interface\\Icons\\INV_Misc_Cape_18",
+  [900103] = "Interface\\Icons\\INV_Gauntlets_04", [900104] = "Interface\\Icons\\INV_Misc_Cape_02",
+  [900105] = "Interface\\Icons\\INV_Wand_07", [900106] = "Interface\\Icons\\INV_Boots_Plate_05",
+  [900107] = "Interface\\Icons\\INV_Helmet_08", [900108] = "Interface\\Icons\\INV_Jewelry_Ring_14",
+  [900109] = "Interface\\Icons\\INV_Belt_13", [900110] = "Interface\\Icons\\INV_Bracer_07",
+  [900111] = "Interface\\Icons\\INV_Misc_Gem_01", [900112] = "Interface\\Icons\\INV_Belt_03",
+}
+
+function Sample.prioritiesNight()
+  local roster = {}
+  for k, player in ipairs(Sample.roster(20)) do
+    local name, surname = string.match(player.name, "^(%S+) (.+)$")
+    roster[k] = { k = k, id = "p" .. k, name = name, surname = surname, class = player.class }
   end
-  local function item(id, name, lines, note)
-    local mine = false
-    for n, line in ipairs(lines) do
-      line.n = n
-      if line.me and not line.awarded then mine = true end
-    end
-    local nextLine
-    for n, line in ipairs(lines) do
-      if nextLine == nil and not line.awarded and not line.done then nextLine = n end
-    end
-    return { id = id, item = name, note = note, lines = lines, mine = mine, awarded = 0, next = nextLine }
+  local function at(zone, boss) return zone .. DOT .. boss end
+  local function priority(id, item, itemId, zoneId, encounter, lines, note)
+    return { id = id, item = item, itemId = itemId, zoneId = zoneId, encounter = encounter, lines = lines, note = note }
   end
-  local me = { me = true }
-  local groups = {
-    { title = "Grimtooth", items = {
-      item("pr-blade", "Blade of the Fixture", { player(1, { awarded = true }), player(2, me), player(3), { kind = "note", text = "any warlock who didn't get the cloak" }, player(1) },
+  local barrow, halls = "Hollow Test Barrow", "Sunken Fixture Halls"
+  return {
+    at = 1796866200 - 7200, phase = 1,
+    zones = { { zoneId = 991, name = barrow }, { zoneId = 992, name = halls } },
+    roster = roster,
+    bosses = {
+      { npcId = 990001, name = "Grimtooth the Test Boss", zoneId = 991 }, { npcId = 990002, name = "Matron Vexa'ri", zoneId = 991 },
+      { npcId = 990003, name = "Mordrek the Late", zoneId = 992 }, { npcId = 990004, name = "Warden of the Other Wing", zoneId = 992 },
+      { npcId = 990005, name = "Shard Lord", zoneId = 993 },
+    },
+    priorities = {
+      priority("pr-blade", "Blade of the Fixture", 900101, 991, at(barrow, "Grimtooth the Test Boss"),
+        { { k = 1, awarded = true }, { k = 2 }, { k = 3 }, { text = "any warlock who didn't get the cloak" }, { k = 1 } },
         "Tanks first; then DPS. Re-check the order after the second kill."),
-      item("pr-cloak", "Cloak of the Mock", { { kind = "name", text = "Garrick Vole", awarded = true }, player(5), player(7), player(9) }),
-      item("pr-gauntlets", "Gauntlets of Waiting", { player(4), player(6), player(8), player(10), player(12), player(14) }),
-    } },
-    { title = "Mordrek the Late", items = {
-      item("pr-boots", "Boots of the Hollow", { player(11), player(13) }),
-      item("pr-helm", "Helm of Specimens", { player(2, { me = true, awarded = true }), player(15), player(16) }, "Healers' tier piece; then by attendance."),
-      item("pr-ring", "Ring of Placeholders", { player(17), { kind = "note", text = "Paladins after the raid lead decides", done = true }, player(18) }),
-    } },
-    { title = "Trash", items = {
-      item("pr-belt", "Belt of the Long Corridor", { player(19), player(20) }),
-      item("pr-pattern", "Pattern: Sample Robe", { { kind = "note", text = "the guild's tailor" } }),
-    } },
+      priority("pr-cloak", "Cloak of the Mock", 900102, 991, at(barrow, "Grimtooth the Test Boss"),
+        { { name = "Garrick Vole", awarded = true }, { k = 5 }, { k = 7 }, { k = 9 } }),
+      priority("pr-gauntlets", "Gauntlets of Waiting", 900103, 991, at(barrow, "Grimtooth the Test Boss"),
+        { { k = 4 }, { k = 6 }, { k = 8 }, { k = 10 }, { k = 12 }, { k = 14 } }),
+      priority("pr-shawl", "Shawl of Finished Business", 900104, 991, at(barrow, "Matron Vexa'ri"),
+        { { k = 6, awarded = true }, { k = 11, awarded = true } }),
+      priority("pr-wand", "Wand of Nobody Yet", 900105, 991, at(barrow, "Matron Vexa'ri"), {}),
+      priority("pr-boots", "Boots of the Hollow", 900106, 992, at(halls, "Mordrek the Late"), { { k = 11 }, { k = 13 } }),
+      priority("pr-helm", "Helm of Specimens", 900107, 992, at(halls, "Mordrek the Late"),
+        { { k = 2, awarded = true }, { k = 15 }, { k = 16 } }, "Healers' tier piece; then by attendance."),
+      priority("pr-ring", "Ring of Placeholders", 900108, 992, at(halls, "Mordrek the Late"),
+        { { k = 17 }, { text = "Paladins after the raid lead decides", done = true }, { k = 18 } }),
+      priority("pr-girdle", "Girdle of the Other Wing", 900109, 992, at(halls, "Warden of the Other Wing"), { { text = "Open roll" } }),
+      priority("pr-bracers", "Bracers of Wet Ink", 900110, 992, at(halls, "Warden of the Other Wing"), { { name = "Mirelle Dunmore" } }),
+      priority("pr-shard", "Shard of the Glass Spire", 900111, 993, at("Glass Spire", "Shard Lord"), { { k = 19 }, { k = 20 } }),
+      priority("pr-belt", "Belt of the Long Corridor", 900112, nil, "Trash", { { k = 19 }, { k = 20 } }),
+      priority("pr-pattern", "Pattern: Sample Robe", nil, nil, "", { { text = "the guild's tailor" } }),
+    },
   }
-  local count, mine = 0, 0
-  for _, group in ipairs(groups) do
-    for _, entry in ipairs(group.items) do
-      count = count + 1
-      if entry.mine then mine = mine + 1 end
-    end
-  end
-  return { headline = "Copied 2 hours ago: " .. count .. " priorities.", view = { groups = groups, count = count, mine = mine } }
+end
+
+-- The Priorities tab's model for the window's choices (`state`, as core/PriorityView.rows takes them), as the addon gives it to
+-- Mirelle Dunmore. options: night (another night; false for none), me, notes (default true).
+function Sample.priorities(state, options)
+  options = options or {}
+  local night = options.night
+  if night == nil then night = Sample.prioritiesNight() end
+  local View = ns.PriorityView
+  local count = night and #night.priorities or 0
+  return {
+    headline = count > 0 and ("Copied 2 hours ago: " .. count .. (count == 1 and " priority." or " priorities.")) or View.EMPTY,
+    view = View.rows(night or nil, { notes = options.notes ~= false, me = options.me or "Mirelle Dunmore" }, state),
+  }
 end

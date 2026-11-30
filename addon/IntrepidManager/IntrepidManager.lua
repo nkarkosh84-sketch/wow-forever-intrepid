@@ -146,17 +146,18 @@ local function audience()
   return answer
 end
 
--- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player.
-local function prioritiesModel()
+-- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player, for the window's
+-- choices (`state`: the zone, the checkboxes and the closed headings, as PriorityView.rows takes them).
+local function prioritiesModel(state)
   local View = ns.PriorityView
-  if not View then return { headline = "", view = { groups = {}, count = 0, mine = 0 } } end
-  local night = getExchange().night()
+  if not View then return { headline = "" } end
   local access = View.access(audience().byRank == true)
-  if not access.see then return { headline = "", view = { groups = {}, count = 0, mine = 0 } } end
+  if not access.see then return { headline = "", view = View.rows(nil) } end
+  local night = getExchange().night()
   local okName, me = pcall(GetUnitName, "player", true)
   return {
     headline = View.headline(night, GetServerTime()),
-    view = View.build(night, { notes = access.notes, me = okName and me or nil }),
+    view = View.rows(night, { notes = access.notes, me = okName and me or nil }, state),
   }
 end
 
@@ -440,7 +441,7 @@ local function getCouncilWindows()
       group = function() windows.versions.update(session.versionsModel()) end,
     },
     deskModel = function() return deskModel() end,
-    prioritiesModel = function() return prioritiesModel() end,
+    prioritiesModel = function(state) return prioritiesModel(state) end,
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function() openExport() end,
     drops = function() runDrops("") end,
