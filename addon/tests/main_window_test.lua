@@ -1009,6 +1009,36 @@ test("Priorities: a /reload brings back the zone, the closed headings and both b
   deep_eq(again.errors, {})
 end)
 
+test("Priorities: with no item picked, the right side shows the first item on screen, never one under a closed heading", function()
+  -- after a /reload: one zone, its first boss closed: the first item of the next boss, marked in the list
+  local scene, parts = prioritiesOpen({ sample = true, settings = { priorities = { zone = 992, collapsed = { "b:992|mordrek the late" } } } })
+  deep_eq(listed(scene), { "+ MORDREK THE LATE  3", "- WARDEN OF THE OTHER WING  2", "Bracers of Wet Ink", "Girdle of the Other Wing" })
+  eq(text(scene, parts.title), "Bracers of Wet Ink")
+  is_true(visible(scene, rowWith(scene, "Bracers of Wet Ink").picked))
+  -- All zones with the first zone closed: the first item of the next zone
+  local zone = prioritiesOpen({ sample = true, settings = { priorities = { collapsed = { "z:991" } } } })
+  eq(text(zone, zone.parts.priorities.title), "Boots of the Hollow")
+  -- a zone picked where the item on the right is not, its first boss closed: the first item on screen there
+  local picked = prioritiesOpen({ sample = true, settings = { priorities = { collapsed = { "b:992|mordrek the late" } } } })
+  eq(text(picked, picked.parts.priorities.title), "Blade of the Fixture")
+  press(picked, picked.parts.priorities.zone.button)
+  press(picked, picked.parts.priorities.zone.lines[3].frame)
+  eq(text(picked, picked.parts.priorities.title), "Bracers of Wet Ink")
+  -- every heading shown closed: the first item of the list, as before
+  local closed = prioritiesOpen({ sample = true,
+    settings = { priorities = { zone = 991, collapsed = { "b:991|grimtooth the test boss", "b:991|matron vexa'ri" } } } })
+  deep_eq(listed(closed), { "+ GRIMTOOTH THE TEST BOSS  3", "+ MATRON VEXA'RI  2" })
+  eq(text(closed, closed.parts.priorities.title), "Blade of the Fixture")
+  -- an item the player clicked stays on the right when its heading closes
+  press(scene, rowWith(scene, "Girdle of the Other Wing").frame)
+  press(scene, rowWith(scene, "WARDEN OF THE OTHER WING  2").frame)
+  eq(text(scene, parts.title), "Girdle of the Other Wing")
+  deep_eq(scene.errors, {})
+  deep_eq(zone.errors, {})
+  deep_eq(picked.errors, {})
+  deep_eq(closed.errors, {})
+end)
+
 test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a boss, an item, the dropdown, a line and the tooltip", function()
   local night = {
     at = 1796866200 - 3600, zones = { { zoneId = 991, name = "Barrow |cffff0000Red" } }, roster = {},

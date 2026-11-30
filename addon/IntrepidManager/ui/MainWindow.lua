@@ -498,12 +498,20 @@ function MainWindow.new(kit, callbacks, options)
       if GameTooltip then GameTooltip:Hide() end
     end
 
+    -- The item on the right: the one picked while it shows; else (nothing picked yet, or it went) the first item on screen, and
+    -- only when every heading shown is closed the first item under them. (An item picked stays when its heading closes.)
     local function pickedItem()
-      local first
       for _, item in ipairs(view.items or {}) do
         if item.id == picked then return item end
-        first = first or item
       end
+      local first
+      for _, row in ipairs(view.rows or {}) do
+        if row.kind == "item" then
+          first = row
+          break
+        end
+      end
+      first = first or (view.items or {})[1]
       picked = first and first.id or nil
       return first
     end
