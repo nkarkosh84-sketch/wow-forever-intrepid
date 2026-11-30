@@ -26,12 +26,13 @@ ROOT = ADDON.parent                               # the repository root
 FIXTURES = ROOT / "docs" / "spec" / "fixtures"
 
 # Field order is the canonical order: producers write fields in this order, and fixtures compare byte for byte.
-NIGHT = ["schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "priorities"]
+NIGHT = ["schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "zones", "priorities"]
 SCOPE = ["zones"]
 RAID = ["id", "date", "name", "size"]
 KNOWN = ["id", "rev"]
 PLAYER = ["k", "id", "name", "surname", "class", "role", "main", "locked"]
 BOSS = ["npcId", "name", "zoneId"]
+ZONE = ["zoneId", "name"]
 PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
 LINE = ["k", "name", "text", "awarded", "done"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
@@ -66,6 +67,8 @@ def canonical(kind, model):
         out["roster"] = [ordered(p, PLAYER, f"roster[{i}]") for i, p in enumerate(out.get("roster", []))]
         if "bosses" in out:
             out["bosses"] = [ordered(b, BOSS, f"bosses[{i}]") for i, b in enumerate(out["bosses"])]
+        if "zones" in out:
+            out["zones"] = [ordered(z, ZONE, f"zones[{i}]") for i, z in enumerate(out["zones"])]
         out["priorities"] = [
             dict(ordered(p, PRIORITY, f"priorities[{i}]"),
                  lines=[ordered(line, LINE, f"priorities[{i}].lines[{j}]") for j, line in enumerate(p.get("lines", []))])
@@ -340,6 +343,21 @@ def check_night(m):
             npcs.add(b["npcId"])
         else:
             errors.append(f"boss:{index + 1}")
+
+    # The zone names (draft 7) only name headings: a zones that is not a list is left out (the row error "zones"), a wrong
+    # entry is a row error, and the first valid entry of a zoneId wins.
+    zones = m.get("zones")
+    if zones is not None and not isinstance(zones, list):
+        errors.append("zones")
+    else:
+        named = set()
+        for index, z in enumerate(zones or []):
+            ok = (isinstance(z, dict) and is_game_id(z.get("zoneId")) and z["zoneId"] not in named
+                  and is_text(z.get("name"), 80))
+            if ok:
+                named.add(z["zoneId"])
+            else:
+                errors.append(f"zone:{index + 1}")
 
     def line_ok(line):
         if not isinstance(line, dict) or sum(key in line for key in ("k", "name", "text")) != 1:
@@ -967,6 +985,27 @@ def night_content_cases():
         ("scope-zones-not-a-list", [put(["scope"], {"zones": 991})], PAYLOAD),
         ("scope-zone-invalid", [put(["scope"], {"zones": [991, 0]})], PAYLOAD),
         ("scope-zone-text", [put(["scope"], {"zones": ["991"]})], PAYLOAD),
+        # The zone names (draft 7): they only name headings, so nothing about them refuses the string.
+        ("zones-named", [put(["zones"], [{"zoneId": 991, "name": "Hollow Test Barrow"}, {"zoneId": 992, "name": "Sunken Fixture Halls"}])], []),
+        ("zones-empty", [put(["zones"], [])], []),
+        ("zones-not-a-list", [put(["zones"], {"zoneId": 991, "name": "Hollow Test Barrow"})], ["zones"]),
+        ("zones-text", [put(["zones"], "Hollow Test Barrow")], ["zones"]),
+        ("zone-not-an-object", [put(["zones"], [7])], ["zone:1"]),
+        ("zone-zoneid-missing", [put(["zones"], [{"name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-zoneid-zero", [put(["zones"], [{"zoneId": 0, "name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-zoneid-text", [put(["zones"], [{"zoneId": "991", "name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-zoneid-repeated", [put(["zones"], [{"zoneId": 991, "name": "Hollow Test Barrow"},
+                                                  {"zoneId": 991, "name": "Second Name"}])], ["zone:2"]),
+        ("zone-zoneid-after-a-wrong-one", [put(["zones"], [{"zoneId": 991, "name": " "},
+                                                           {"zoneId": 991, "name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-name-missing", [put(["zones"], [{"zoneId": 991}])], ["zone:1"]),
+        ("zone-name-blank", [put(["zones"], [{"zoneId": 991, "name": "   "}])], ["zone:1"]),
+        ("zone-name-number", [put(["zones"], [{"zoneId": 991, "name": 991}])], ["zone:1"]),
+        ("zone-name-nul", [put(["zones"], [{"zoneId": 991, "name": "Hollow\u0000Barrow"}])], ["zone:1"]),
+        ("zone-name-80", [put(["zones"], [{"zoneId": 991, "name": long(80, "\u00e9")}])], []),
+        ("zone-name-81", [put(["zones"], [{"zoneId": 991, "name": long(81)}])], ["zone:1"]),
+        ("zone-one-wrong-of-three", [put(["zones"], [{"zoneId": 991, "name": "Hollow Test Barrow"}, {"zoneId": 992},
+                                                     {"zoneId": 993, "name": "Glass Test Spire"}])], ["zone:2"]),
         # The raid: a wrong one is ignored and reported.
         ("raid-date-format", [put(["raid", "date"], "12/09/2026")], ["raid"]),
         ("raid-date-missing", [drop(["raid", "date"])], ["raid"]),
