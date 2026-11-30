@@ -53,6 +53,14 @@ describe('buildNight', () => {
     assert.ok(warnings.some((warning) => warning.startsWith('Zoë has no surname')))
   })
 
+  it('warns once, with the count, about entries of one name with no surname', () => {
+    const input = base()
+    const extra = ['PlayerZoeBBBBBBBBBB5', 'PlayerZoeCCCCCCCCCC6'].map((id) => ({ id, name: 'Zoë', className: 'Mage', role: 'Ranged' as const }))
+    const { warnings } = buildNight({ ...input, roster: [...input.roster, ...extra, { id: 'PlayerZoeDDDDDDDDDD7', name: 'Zoë', surname: 'Ashfall', className: 'Mage', role: 'Ranged' as const }] })
+    const surnames = warnings.filter((warning) => warning.includes('no surname'))
+    assert.deepEqual(surnames, ['3 characters named Zoë have no surname, so the addon matches none of them to a game character.'])
+  })
+
   it('sends only the priorities of the phase that are not hidden', () => {
     assert.deepEqual(buildNight(base()).model.priorities.map((p) => p.id), ['pr-blade', 'pr-cloak', 'pr-typed'])
     assert.deepEqual(buildNight({ ...base(), phase: 0 }).model.priorities.map((p) => p.id), ['pr-old'])

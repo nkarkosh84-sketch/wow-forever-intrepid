@@ -1,4 +1,14 @@
 .segment.roster-view-toggle { align-items: center; justify-content: center; }
+.roster-delete-button { margin: 0 24px 24px; color: #fff; background: #a8402f; }
+.roster-delete-button:hover:not(:disabled) { background: #8e3426; }
+.roster-delete-confirm { color: #fff; background: #a8402f; }
+.roster-delete-confirm:hover:not(:disabled) { background: #8e3426; }
+.roster-delete-dialog p { margin: 0; color: #526578; font: 400 12px/1.65 var(--sans); letter-spacing: .02em; }
+.modal-form .roster-delete-acknowledgement { display: flex; align-items: center; gap: 8px; color: #526578; font: 400 12px/1.65 var(--sans); letter-spacing: .02em; }
+.modal-form .roster-delete-acknowledgement input[type='checkbox'] { flex: 0 0 auto; width: 15px; min-height: 15px; height: 15px; margin: 0; padding: 0; accent-color: #4b82aa; }
+:root[data-theme='dark'] .roster-delete-dialog p, :root[data-theme='dark'] .modal-form .roster-delete-acknowledgement { color: #b4c3d2; }
+.roster-delete-dialog .roster-delete-alert { padding: 12px; border: 1px solid #b9625a; border-radius: 4px; color: #85463f; background: #f8e9e7; overflow-wrap: anywhere; }
+:root[data-theme='dark'] .roster-delete-dialog .roster-delete-alert { border-color: #d17b72; color: #f0b9b2; background: #3d2a2d; }
 .roster-comments-toggle { order: -1; }
 .roster-table:not(.roster-with-comments) { min-width: 900px; }
 .roster-table:not(.roster-with-comments) tbody td { height: 40px; padding-block: 4px; }
@@ -25,6 +35,8 @@
 .roster-with-comments .roster-col-character { width: 26%; }
 .roster-with-comments .roster-col-comment { width: auto; }
 .roster-with-comments .roster-comment-cell { white-space: normal; vertical-align: top; }
+.roster-table .character-cell .character-name-stack strong,
+.roster-table .character-cell .character-name-stack small { white-space: normal; overflow-wrap: anywhere; }
 .roster-comment-trigger {
   display: block;
   width: 100%;

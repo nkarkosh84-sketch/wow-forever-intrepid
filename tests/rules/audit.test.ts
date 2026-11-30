@@ -491,13 +491,13 @@ describe('how many audited edits fit in one batch', () => {
     return batch.commit()
   }
 
-  test('18 audited edits fit in one batch', async () => {
-    await expectAllowed(edits(18))
+  test('17 audited edits fit in one batch', async () => {
+    await expectAllowed(edits(17))
   })
 
   // KNOWN GAP: the client writes one audited edit at a time, but a bulk operation (importing loot) would write many.
-  // A batch of 19 is refused for lack of lookups, not for any rule; if a later change adds lookups this number goes down.
-  test('KNOWN GAP: the lookup limit stops a batch of 19 audited edits', async () => {
-    await expectDenied(edits(19))
+  // The deletion guard adds a shared lookup when changing a name-only recipient.
+  test('KNOWN GAP: the lookup limit stops a batch of 18 audited edits', async () => {
+    await expectDenied(edits(18))
   })
 })

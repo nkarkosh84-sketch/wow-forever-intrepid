@@ -110,14 +110,13 @@ defineMatrix('members', [
 ])
 
 // match /roster/{playerId}
-// Any role can read the roster. Only a Guild Leader can create, change or delete a character (a linked
-// character cannot be deleted; see roster-links.test.ts).
+// Any role can read the roster. Only a Guild Leader can create or change a character; direct deletion is denied.
 defineMatrix('roster', [
   { op: 'get', what: 'read a character', allow: ANY_ROLE, run: (db) => getDoc(guildDoc(db, `roster/${PLAYER_1}`)) },
   { op: 'list', what: 'list the roster', allow: ANY_ROLE, run: (db) => getDocs(guildCollection(db, 'roster')) },
   { op: 'create', what: 'add a character', allow: LEADER_ONLY, run: (db) => setDoc(guildDoc(db, 'roster/player-9'), rosterDoc(9)) },
   { op: 'update', what: 'edit a character', allow: LEADER_ONLY, run: (db) => updateDoc(guildDoc(db, `roster/${PLAYER_1}`), { name: 'Renamed' }) },
-  { op: 'delete', what: 'delete an unlinked character', allow: LEADER_ONLY, run: (db) => deleteDoc(guildDoc(db, `roster/${PLAYER_1}`)) },
+  { op: 'delete', what: 'delete an unlinked character', allow: 'nobody', run: (db) => deleteDoc(guildDoc(db, `roster/${PLAYER_1}`)) },
 ])
 
 // match /teamAssignments/{playerId}

@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import classes from './characterClasses.json' with { type: 'json' }
 import { id, input, membership } from './access.js'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 const kinds = ['create-main', 'create-alt', 'link-alt', 'rename', 'change-spec', 'promote-main']
 const fail = (message) => { throw new HttpsError('failed-precondition', message) }
@@ -11,6 +12,12 @@ const snapshot = (character) => ({
   specialization: character.specialization, role: character.role,
   mainId: character.mainId ?? null, linkedUid: character.linkedUid ?? null,
 })
+
+function unchangedForApproval(kind, current, before) {
+  if (!current || !before || !['rename', 'change-spec'].includes(kind)) return isDeepStrictEqual(current, before)
+  const fields = kind === 'rename' ? ['name', 'surname'] : ['className', 'specialization', 'role']
+  return fields.every((key) => isDeepStrictEqual(current[key], before[key]))
+}
 
 function text(value, max, required = false) {
   if (typeof value !== 'string' || value.length > max || (required && !value.trim())) {
@@ -88,6 +95,7 @@ export async function submitCharacterRequest(db, request) {
   const characterId = ['create-main', 'create-alt'].includes(data.kind) ? guild.collection('roster').doc().id : id(data.characterId)
   await db.runTransaction(async (tx) => {
     const member = await membership(tx, guild, data.uid)
+    await assertRosterDependencyWriteAllowed(tx, guild, characterId, member.playerId)
     const existing = await tx.get(ref)
     if (existing.exists) throw new HttpsError('already-exists', 'This request was already submitted. Check your request history.')
     let mainId
@@ -139,6 +147,7 @@ export async function resolveCharacterRequest(db, request) {
     }
     if (change.status !== 'pending') fail('This request has already been resolved.')
     if (data.action === 'approve') {
+      await assertRosterDependencyWriteAllowed(tx, guild, id(change.characterId), id(change.mainId))
       const owner = await membership(tx, guild, change.userId)
       if (change.kind === 'create-main') {
         const lockRef = guild.collection('pendingFirstMainRequests').doc(change.userId)
@@ -159,8 +168,8 @@ export async function resolveCharacterRequest(db, request) {
         const mainRef = await linkedMain(tx, guild, owner, change.userId)
         if (mainRef.id !== change.mainId) fail('The main character changed after submission. Reject or withdraw this request and submit a new one.')
         const { ref: characterRef, character } = await eligibleTarget(tx, guild, change.kind, change.characterId, mainRef, change.userId)
-        if (!isDeepStrictEqual(character ? snapshot(character) : null, change.before)) {
-          fail('Character details changed after submission. Reject or withdraw this request and submit a new one.')
+        if (!unchangedForApproval(change.kind, character ? snapshot(character) : null, change.before)) {
+          fail('Details relevant to this request changed after submission. Reject or withdraw this request and submit a new one.')
         }
         if (change.kind === 'promote-main') {
           const alts = await tx.get(guild.collection('roster').where('mainId', '==', mainRef.id))

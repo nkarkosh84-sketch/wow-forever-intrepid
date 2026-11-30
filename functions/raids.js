@@ -2,6 +2,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import { id, input, membership } from './access.js'
 import { clearedPlanning, writeClearedPlanning } from './raidPlanning.js'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 const statuses = ['accept', 'tentative', 'absent', 'late', 'bench']
 const todayEastern = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -34,6 +35,7 @@ export async function saveResponse(db, request) {
   const guild = db.collection('guilds').doc(data.guildId)
   await db.runTransaction(async (tx) => {
     const member = await membership(tx, guild, data.uid)
+    await assertRosterDependencyWriteAllowed(tx, guild, data.characterId, member.playerId)
     const lock = await lockMember(tx, guild, data.uid)
     const raidDoc = await tx.get(guild.collection('raids').doc(data.raidId))
     const raid = raidDoc.data()
@@ -76,6 +78,10 @@ function setAbsent(tx, writes) {
   for (const { ref, characterId } of writes) tx.set(ref, { characterId, status: 'absent', updatedAt: FieldValue.serverTimestamp() })
 }
 
+async function guardAbsenceWrites(tx, guild, writes) {
+  if (writes.length) await assertRosterDependencyWriteAllowed(tx, guild, ...writes.map((write) => write.characterId))
+}
+
 function validDate(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
@@ -94,6 +100,7 @@ export async function addAbsence(db, request) {
     const raids = await tx.get(guild.collection('raids').where('date', '>=', data.startDate).where('date', '<=', data.endDate))
     const writes = await absenceWrites(tx, guild, data.uid, member, raids.docs)
     const cleared = await clearedPlanning(tx, guild, data.uid, raids.docs)
+    await guardAbsenceWrites(tx, guild, writes)
     writeClearedPlanning(tx, cleared)
     setAbsent(tx, writes)
     tx.create(entry, { userId: data.uid, displayName: member.displayName, startDate: data.startDate, endDate: data.endDate, createdAt: FieldValue.serverTimestamp() })
@@ -116,6 +123,7 @@ export async function removeAbsence(db, request) {
     // Persist Absent even for legacy events that have not been backfilled yet.
     const writes = await absenceWrites(tx, guild, data.uid, member, raids.docs)
     const cleared = await clearedPlanning(tx, guild, data.uid, writes.map((write) => write.raid))
+    await guardAbsenceWrites(tx, guild, writes)
     writeClearedPlanning(tx, cleared)
     setAbsent(tx, writes)
     tx.delete(ref)
@@ -147,6 +155,7 @@ export async function updateAbsence(db, request) {
     const writes = await absenceWrites(tx, guild, data.uid, member, raids)
     const toClear = [...new Map([...newRaids.docs, ...writes.map((write) => write.raid)].map((raid) => [raid.id, raid])).values()]
     const cleared = await clearedPlanning(tx, guild, data.uid, toClear)
+    await guardAbsenceWrites(tx, guild, writes)
     writeClearedPlanning(tx, cleared)
     setAbsent(tx, writes)
     tx.update(ref, { startDate: data.startDate, endDate: data.endDate, updatedAt: FieldValue.serverTimestamp() })
@@ -171,6 +180,7 @@ export async function synchronizeRaid(db, guildId, raidId) {
       if (!raid.exists || !upcoming(raid.data()) || !currentEntries.docs.some((entry) => overlaps(entry.data(), raid.data().date))) return
       const writes = await absenceWrites(tx, guild, uid, member, [raid])
       const cleared = await clearedPlanning(tx, guild, uid, writes.map((write) => write.raid))
+      await guardAbsenceWrites(tx, guild, writes)
       writeClearedPlanning(tx, cleared)
       setAbsent(tx, writes)
       tx.set(lock, { updatedAt: FieldValue.serverTimestamp() })

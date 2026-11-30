@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase-admin/app'
 import { getFirestore } from 'firebase-admin/firestore'
-import { onCall } from 'firebase-functions/v2/https'
+import { HttpsError, onCall } from 'firebase-functions/v2/https'
 import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { addAbsence, removeAbsence, updateAbsence, saveResponse, synchronizeGuild, synchronizeMember, synchronizeRaid } from './raids.js'
@@ -8,6 +8,8 @@ import { submitCharacterRequest as submitCharacterChange, resolveCharacterReques
 import { changePlacement, createScheduledRaid as createRaid, initializePlanning, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
 import { runRaidStartSnapshotSweep, sweepRunAt } from './raidStartSnapshot.js'
 import { changeStandingTeam } from './standingTeams.js'
+import { deleteRosterCharacter as deleteCharacter } from './rosterDeletion.js'
+import { recoverDeletionFreeze } from './rosterDeletionFreeze.js'
 
 initializeApp()
 const db = getFirestore()
@@ -19,6 +21,15 @@ export const initializeScheduledRoster = onCall(options, (request) => initialize
 export const changeScheduledPlacement = onCall(options, (request) => changePlacement(db, request))
 export const submitCharacterRequest = onCall(options, (request) => submitCharacterChange(db, request))
 export const resolveCharacterRequest = onCall(options, (request) => resolveCharacterChange(db, request))
+export const deleteRosterCharacter = onCall({ ...options, timeoutSeconds: 360 }, async (request) => {
+  try {
+    return await deleteCharacter(db, request)
+  } catch (error) {
+    if (error instanceof AggregateError) throw new HttpsError('internal', 'Deletion failed and its freeze could not be released. A Guild Leader can recover a stalled freeze after ten minutes in deletion history.')
+    throw error
+  }
+})
+export const recoverRosterDeletionFreeze = onCall(options, (request) => recoverDeletionFreeze(db, request))
 export const saveRaidResponse = onCall(options, (request) => saveResponse(db, request))
 export const addUnavailableDates = onCall(options, (request) => addAbsence(db, request))
 export const removeUnavailableDates = onCall(options, (request) => removeAbsence(db, request))

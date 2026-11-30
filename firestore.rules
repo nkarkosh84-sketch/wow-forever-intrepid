@@ -126,21 +126,148 @@ service cloud.firestore {
 
     // The roster ids behind a priority's candidates (LOOT-003), one per line of `rankedPlayers` and in the same order. A line is a roster character
     // (its id), an open note ('': an idea such as "any warlock who didn't get X", not a person) or a finished note ('!'). The names stay as the
-    // snapshot of what each line said when it was written. The rules check the shape only: a list as long as the names. They do not check the
-    // elements (an id is only compared, never used as a path) or that each id is on the roster, which would need a lookup per candidate when a
-    // request may make 20. An award is checked against the roster instead (validPriorityAward).
+    // snapshot of what each line said when it was written. Before a deletion guard exists the rules check the list shape only, not its elements
+    // or that each id is on the roster. After the guard exists, changed lists must contain strings and cannot include a deleted id.
+    // An award is checked against the roster instead (validPriorityAward).
     function validRankedIds(after) {
       return after.rankedIds is list
         && after.rankedIds.size() <= 60
         && after.rankedIds.size() == after.rankedPlayers.size();
     }
 
-    function validPriorityFields(before, after) {
+    // This server-owned document is absent until the first audited roster deletion.
+    // Once present, stale clients cannot introduce deleted ids or name-only candidates.
+    function rosterDeletionGuardPath(guildId) {
+      return /databases/$(database)/documents/guilds/$(guildId)/settings/rosterDeletionGuard;
+    }
+
+    // A server-side deletion scan must freeze dependency writes before it starts.
+    // The guard is server-owned; clients cannot opt out or clear a freeze.
+    function rosterDependencyWritesAllowed(guildId) {
+      let path = rosterDeletionGuardPath(guildId);
+      return !exists(path)
+        || (get(path).data.deletedIds is list && get(path).data.get('state', 'active') == 'active');
+    }
+
+    function candidateStrings0(ids) {
+      return ids[0] is string
+        && ids[1] is string
+        && ids[2] is string
+        && ids[3] is string
+        && ids[4] is string
+        && ids[5] is string
+        && ids[6] is string
+        && ids[7] is string
+        && ids[8] is string
+        && ids[9] is string;
+    }
+
+    function candidateStrings10(ids) {
+      return ids[10] is string
+        && ids[11] is string
+        && ids[12] is string
+        && ids[13] is string
+        && ids[14] is string
+        && ids[15] is string
+        && ids[16] is string
+        && ids[17] is string
+        && ids[18] is string
+        && ids[19] is string;
+    }
+
+    function candidateStrings20(ids) {
+      return ids[20] is string
+        && ids[21] is string
+        && ids[22] is string
+        && ids[23] is string
+        && ids[24] is string
+        && ids[25] is string
+        && ids[26] is string
+        && ids[27] is string
+        && ids[28] is string
+        && ids[29] is string;
+    }
+
+    function candidateStrings30(ids) {
+      return ids[30] is string
+        && ids[31] is string
+        && ids[32] is string
+        && ids[33] is string
+        && ids[34] is string
+        && ids[35] is string
+        && ids[36] is string
+        && ids[37] is string
+        && ids[38] is string
+        && ids[39] is string;
+    }
+
+    function candidateStrings40(ids) {
+      return ids[40] is string
+        && ids[41] is string
+        && ids[42] is string
+        && ids[43] is string
+        && ids[44] is string
+        && ids[45] is string
+        && ids[46] is string
+        && ids[47] is string
+        && ids[48] is string
+        && ids[49] is string;
+    }
+
+    function candidateStrings50(ids) {
+      return ids[50] is string
+        && ids[51] is string
+        && ids[52] is string
+        && ids[53] is string
+        && ids[54] is string
+        && ids[55] is string
+        && ids[56] is string
+        && ids[57] is string
+        && ids[58] is string
+        && ids[59] is string;
+    }
+
+    function allCandidateStrings(ids) {
+      // Padding lets the rules check every possible position without indexing beyond a short list.
+      let padded = ids.concat(['', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
+      return candidateStrings0(padded)
+        && candidateStrings10(padded)
+        && candidateStrings20(padded)
+        && candidateStrings30(padded)
+        && candidateStrings40(padded)
+        && candidateStrings50(padded);
+    }
+
+    function validCandidatesAfterDeletion(guildId, before, after) {
+      let path = rosterDeletionGuardPath(guildId);
+      return !exists(path)
+        || (get(path).data.get('state', 'active') == 'active'
+          && ((unchanged(before, after, 'rankedPlayers') && unchanged(before, after, 'rankedIds'))
+            || (get(path).data.deletedIds is list
+              && (after.rankedPlayers.size() == 0
+                || ('rankedIds' in after && validRankedIds(after)
+                  && allCandidateStrings(after.rankedIds)
+                  && !after.rankedIds.hasAny(get(path).data.deletedIds))))));
+    }
+
+    function validRosterAfterDeletion(guildId, playerId, before, after) {
+      let path = rosterDeletionGuardPath(guildId);
+      let mainId = after.get('mainId', null);
+      return !exists(path)
+        || (get(path).data.deletedIds is list
+          && !(playerId in get(path).data.deletedIds)
+          && (unchanged(before, after, 'mainId') || mainId == null
+            || (mainId is string
+              && existsAfter(/databases/$(database)/documents/guilds/$(guildId)/roster/$(mainId)))));
+    }
+
+    function validPriorityFields(guildId, before, after) {
       return (unchanged(before, after, 'item') || (after.item is string && after.item.size() >= 1 && after.item.size() <= 120))
         && (unchanged(before, after, 'encounter') || (after.encounter is string && after.encounter.size() <= 120))
         && (unchanged(before, after, 'rankedPlayers') || (after.rankedPlayers is list && after.rankedPlayers.size() <= 60))
         && (unchanged(before, after, 'councilNote') || (after.councilNote is string && after.councilNote.size() <= 500))
         && (!('rankedIds' in after) || (unchanged(before, after, 'rankedIds') && unchanged(before, after, 'rankedPlayers')) || validRankedIds(after))
+        && validCandidatesAfterDeletion(guildId, before, after)
         && (!('itemId' in after) || validGameId(after.itemId))
         && (!('zoneId' in after) || validGameId(after.zoneId))
         && (!('npcId' in after) || validGameId(after.npcId))
@@ -158,7 +285,7 @@ service cloud.firestore {
         && data.rev is int && data.rev == 1
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time
-        && validPriorityFields({}, data)
+        && validPriorityFields(guildId, {}, data)
         && data.phaseNo is int && (data.phaseNo == current || data.phaseNo == current + 1)
         && writtenNow(auditEntryPath(guildId, 'priority', priorityId, 1));
     }
@@ -181,13 +308,14 @@ service cloud.firestore {
         && unchanged(before, after, 'phaseNo')
         && unchanged(before, after, 'carriedFrom')
         && (before.get('phaseNo', 0) == current || before.get('phaseNo', 0) == current + 1)
-        && validPriorityFields(before, after);
+        && validPriorityFields(guildId, before, after);
     }
 
     function validPriorityDelete(guildId, priorityId) {
       let before = resource.data;
       let current = currentPhaseNo(guildId);
-      return before.get('rev', 0) is int
+      return rosterDependencyWritesAllowed(guildId)
+        && before.get('rev', 0) is int
         && (before.get('phaseNo', 0) == current || before.get('phaseNo', 0) == current + 1)
         && writtenNow(auditEntryPath(guildId, 'priority', priorityId, before.get('rev', 0) + 1));
     }
@@ -304,12 +432,14 @@ service cloud.firestore {
     // the list, by name or by id, or the priority has an open note ('' in its ids), which is how someone the list does not name receives an item.
     function validPriorityAward(guildId, awardId) {
       let data = request.resource.data;
-      return data.keys().hasOnly(['priorityId', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'awardNote', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
+      return rosterDependencyWritesAllowed(guildId)
+        && data.keys().hasOnly(['priorityId', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'awardNote', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
         && data.keys().hasAll(['priorityId', 'item', 'encounter', 'recipient', 'awardedAt', 'prioritySnapshot', 'councilNoteSnapshot', 'awardNote', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
         && data.rev is int && data.rev == 1
         && data.createdBy == request.auth.uid
         && data.createdAt == request.time
         && data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 60
+        && ('recipientId' in data || !exists(rosterDeletionGuardPath(guildId)))
         && (!('recipientId' in data) || (data.recipientId is string && data.recipientId.matches('^[A-Za-z0-9_-]{1,100}$')
           && get(/databases/$(database)/documents/guilds/$(guildId)/roster/$(data.recipientId)).data.name == data.recipient))
         && validIsoDate(data.awardedAt)
@@ -326,7 +456,8 @@ service cloud.firestore {
     // audit entry (type 'award', revision 1) has to be written in the same batch; its own rule ties it back to this document.
     function validManualAward(guildId, awardId) {
       let data = request.resource.data;
-      return data.keys().hasOnly(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
+      return rosterDependencyWritesAllowed(guildId)
+        && data.keys().hasOnly(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
         && data.keys().hasAll(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
         && data.rev is int && data.rev == 1
         && data.createdBy == request.auth.uid
@@ -362,7 +493,8 @@ service cloud.firestore {
       let after = request.resource.data;
       let rev = before.get('rev', 0) + 1;
       let entryPath = auditEntryPath(guildId, 'award', awardId, rev);
-      return after.keys().hasOnly(['priorityId', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt', 'status', 'removedReason'])
+      return rosterDependencyWritesAllowed(guildId)
+        && after.keys().hasOnly(['priorityId', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt', 'status', 'removedReason'])
         && before.get('rev', 0) is int
         && after.rev is int
         && after.rev == rev
@@ -381,6 +513,9 @@ service cloud.firestore {
         && after.encounter is string && after.encounter.size() <= 120
         && after.recipient is string && after.recipient.size() >= 1 && after.recipient.size() <= 60
         && (after.get('recipientId', null) == null || (after.recipientId is string && after.recipientId.size() <= 100))
+        && ((unchanged(before, after, 'recipientId') && unchanged(before, after, 'recipient'))
+          || after.get('recipientId', null) is string
+          || !exists(rosterDeletionGuardPath(guildId)))
         && (!('recipientId' in after) || (unchanged(before, after, 'recipientId') && unchanged(before, after, 'recipient'))
           || (after.recipientId.matches('^[A-Za-z0-9_-]{1,100}$') && get(/databases/$(database)/documents/guilds/$(guildId)/roster/$(after.recipientId)).data.name == after.recipient))
         && validIsoDate(after.awardedAt)
@@ -828,23 +963,26 @@ service cloud.firestore {
       match /members/{userId} {
         allow get: if signedIn() && (request.auth.uid == userId || isGuildLeader(guildId));
         allow list: if isGuildLeader(guildId);
-        allow create: if isGuildLeader(guildId) && hasValidRole() && hasValidPlayerLink(guildId, userId);
+        allow create: if isGuildLeader(guildId) && hasValidRole() && hasValidPlayerLink(guildId, userId)
+          && (request.resource.data.get('playerId', null) == null || rosterDependencyWritesAllowed(guildId));
         allow update: if isGuildLeader(guildId)
           && validMemberAccessChange(userId)
           && hasValidPlayerLink(guildId, userId)
+          && (unchanged(resource.data, request.resource.data, 'playerId') || rosterDependencyWritesAllowed(guildId))
           && releasesPreviousPlayerLink(guildId, userId);
         allow delete: if false;
       }
 
       match /roster/{playerId} {
         allow read: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member']);
-        allow create: if isGuildLeader(guildId) && hasValidRosterLink(guildId, playerId);
+        allow create: if isGuildLeader(guildId) && rosterDependencyWritesAllowed(guildId) && hasValidRosterLink(guildId, playerId)
+          && validRosterAfterDeletion(guildId, playerId, {}, request.resource.data);
         allow update: if isGuildLeader(guildId)
+          && rosterDependencyWritesAllowed(guildId)
           && hasValidRosterLink(guildId, playerId)
+          && validRosterAfterDeletion(guildId, playerId, resource.data, request.resource.data)
           && releasesPreviousMemberLink(guildId, playerId);
-        allow delete: if isGuildLeader(guildId)
-          && (resource.data.get('linkedUid', null) == null
-            || getAfter(memberPath(guildId, resource.data.linkedUid)).data.get('playerId', null) == null);
+        allow delete: if false;
       }
 
       match /characterReadiness/{playerId} {
@@ -886,7 +1024,10 @@ service cloud.firestore {
 
       match /teamAssignments/{playerId} {
         allow read: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member']);
-        allow create, update: if canManageRaid(guildId) && validTeamAssignment();
+        allow create, update: if canManageRaid(guildId) && validTeamAssignment()
+          && rosterDependencyWritesAllowed(guildId)
+          && (!exists(rosterDeletionGuardPath(guildId))
+            || existsAfter(/databases/$(database)/documents/guilds/$(guildId)/roster/$(playerId)));
         allow delete: if canManageRaid(guildId);
       }
       match /teamAssignments20/{playerId} {
@@ -944,6 +1085,11 @@ service cloud.firestore {
         allow read: if hasGuildRole(guildId, ['Guild Leader', 'Raid Leader', 'Member']);
         allow create: if canManageRaid(guildId) && validAuditEntry(guildId, entryId);
         allow update, delete: if false;
+      }
+
+      match /rosterDeletionLog/{entryId} {
+        allow read: if isGuildLeader(guildId);
+        allow write: if false;
       }
 
       match /afkEntries/{entryId} {

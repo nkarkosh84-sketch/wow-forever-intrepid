@@ -171,14 +171,14 @@ describe('linking an account to a character', () => {
 })
 
 // match /roster/{playerId}: delete
-// A Guild Leader can delete a character only while no account is linked to it.
+// Direct deletion is denied even when the account link is absent or released.
 describe('deleting a roster character', () => {
   test('a linked character cannot be deleted', async () => {
     await addMember(UID.member, 'Member', PLAYER_1)
     await expectDenied(deleteDoc(guildDoc(dbFor('guildLeader'), `roster/${PLAYER_1}`)))
   })
 
-  test('unlinking and deleting in one batch is refused; two steps work', async () => {
+  test('unlinking and deleting in one batch or separately is refused', async () => {
     await addMember(UID.member, 'Member', PLAYER_1)
     const db = dbFor('guildLeader')
     const together = writeBatch(db)
@@ -187,11 +187,12 @@ describe('deleting a roster character', () => {
     await expectDenied(together.commit(), 'unlink and delete together')
 
     await expectAllowed(updateMembershipAccessBatch(db, UID.member, 'Member', PLAYER_1, null).commit(), 'unlinking first')
-    await expectAllowed(deleteDoc(guildDoc(db, `roster/${PLAYER_1}`)), 'deleting afterwards')
+    await expectDenied(deleteDoc(guildDoc(db, `roster/${PLAYER_1}`)), 'deleting afterwards')
+    assert.ok(await stored(`roster/${PLAYER_1}`))
   })
 
-  test('a leftover link that the member side no longer confirms does not block the delete', async () => {
+  test('a leftover link that the member side no longer confirms does not allow deletion', async () => {
     await asAdmin((db) => updateDoc(guildDoc(db, `roster/${PLAYER_1}`), { linkedUid: UID.member })) // the member's playerId is still null
-    await expectAllowed(deleteDoc(guildDoc(dbFor('guildLeader'), `roster/${PLAYER_1}`)))
+    await expectDenied(deleteDoc(guildDoc(dbFor('guildLeader'), `roster/${PLAYER_1}`)))
   })
 })

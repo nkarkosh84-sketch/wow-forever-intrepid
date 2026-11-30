@@ -20,6 +20,17 @@
 :root[data-theme='dark'] .priority-dungeon span, :root[data-theme='dark'] .priority-boss span { color: #9fb0c3; }
 :root[data-theme='dark'] .priority-boss { color: #bfccd9; }
 
+/* UX-012: a heading's name is the button that closes or opens it, and the whole heading answers to a click (the button's ::after covers it).
+   The chevron points down when the heading is open and right when it is closed. Keyboard focus rings the whole heading. */
+.priority-dungeon, .priority-boss { position: relative; }
+.group-toggle { display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; padding: 0; border: 0; color: inherit; background: transparent; font: inherit; letter-spacing: inherit; text-align: left; text-transform: inherit; cursor: pointer; }
+.group-toggle::after { content: ''; position: absolute; inset: 0; }
+.group-toggle svg { flex: 0 0 auto; align-self: center; opacity: .7; }
+.group-toggle:hover svg { opacity: 1; }
+.group-toggle:focus-visible { outline: none; }
+.group-toggle:focus-visible::after { outline: 2px solid #4b82aa; outline-offset: -2px; }
+:root[data-theme='dark'] .group-toggle:focus-visible::after { outline-color: #8fc2e6; }
+
 /* A zone's color (--zone-color) on what belongs to the zone: a bar on its heading and its rows, and a tint on the encounter label. The text keeps its own color. */
 .priority-dungeon.zone-colored { padding-left: calc(var(--gutter) - 5px); border-left: 5px solid var(--zone-color); border-bottom-color: color-mix(in srgb, var(--zone-color) 55%, #e3e8e0); }
 .priority-boss.zone-colored { padding-left: calc(var(--gutter) - 3px); border-left: 3px solid color-mix(in srgb, var(--zone-color) 70%, transparent); }

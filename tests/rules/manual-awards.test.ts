@@ -321,28 +321,28 @@ describe('how many manual awards fit in one batch', () => {
   // With the settings stored, as for any guild that has saved them: the loot phase check looks them up, two lookups for the whole batch.
   const settings = () => asAdmin((db) => setDoc(guildDoc(db, 'settings/general'), { currentPhase: 'Phase', nextPhase: 'Next', phaseHistory: [] }))
 
-  test('15 awards for one recipient fit', async () => {
+  test('14 awards for one recipient fit', async () => {
     await settings()
     await seedRoster(1)
-    await expectAllowed(batchOf(dbFor('raidLeader'), 15, 1))
+    await expectAllowed(batchOf(dbFor('raidLeader'), 14, 1))
   })
 
-  test('16 awards for one recipient do not', async () => {
+  test('15 awards for one recipient do not', async () => {
     await settings()
     await seedRoster(1)
-    await expectDenied(batchOf(dbFor('raidLeader'), 16, 1))
+    await expectDenied(batchOf(dbFor('raidLeader'), 15, 1))
   })
 
-  test('8 awards for 8 different recipients fit', async () => {
+  test('7 awards for 7 different recipients fit', async () => {
+    await settings()
+    await seedRoster(7)
+    await expectAllowed(batchOf(dbFor('raidLeader'), 7, 7))
+  })
+
+  test('8 awards for 8 different recipients do not', async () => {
     await settings()
     await seedRoster(8)
-    await expectAllowed(batchOf(dbFor('raidLeader'), 8, 8))
-  })
-
-  test('9 awards for 9 different recipients do not', async () => {
-    await settings()
-    await seedRoster(9)
-    await expectDenied(batchOf(dbFor('raidLeader'), 9, 9))
+    await expectDenied(batchOf(dbFor('raidLeader'), 8, 8))
   })
 })
 

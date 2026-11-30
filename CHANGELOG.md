@@ -6,6 +6,28 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
+- **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.
+
+## 2026-11-29 - 800e847
+
+Refresh open tabs to load the update.
+
+- Guild Leaders can confirm removal of a roster character and review a deletion history. Deletion is blocked by protected references or unresolved legacy name-only loot; linked accounts keep their access and a removed main's alts become standalone. Failed deletion notices appear in a separate red-tinted box. (MEMBER-013)
+
+Verified production deployment. Source PR: #227. Required indexes were READY before the staged rules and Functions rollout; all 19 Functions were verified ACTIVE, and both Hosting domains matched built HTML/JS/CSS. Both new callables refused unauthenticated requests. Local browser checks covered deletion, refusal, unlinking, alt detachment and history; authenticated production deletion and legacy-data feasibility were not exercised. No production character was deleted for testing. Discord publication was not performed.
+
+## 2026-11-29 - 72a4227
+
+Refresh open tabs to load the update.
+
+- Guild and Raid Leaders can import drop lists in **Edit the drop lists**: paste the addon's drops string (`/im drops` in the game) or a capture file, check what it adds and where, answer what isn't clear, and save it in one step. A Guild Leader can make a new zone from it. Items from the DungeonJournal addon (`/im drops dj` in the game) can be added one boss at a time. Every change is in the Log, with where it came from.
+- **Edit the drop lists:** an item you take off is remembered even if you added it in the same phase, so you can bring it back. Item links copied from the game can be pasted. An item on a creature taken out of the lists stays there, and Bring back says why when it can't. When Wowhead can't be reached, items are no longer marked unknown.
+- Guild Leaders can approve independent name and class/specialization requests for the same character without requiring the member to resubmit one after the other. Conflicting changes still need a new request.
+- Guild Roster displays each character's first name and surname when available.
+
+Cumulative production release. Source PRs: #214, #215, and #216. The character-request review and the Guild Roster names were live from November 23 (985d79a); the drop list import and editor changes were deployed November 29, when the release script completed for 72a4227 (its last-deploy tag). Both Hosting domains served its built assets. Sign-in, authenticated production approvals and imports were not checked.
+
 ## 2026-11-14 - 427f745
 
 Refresh open tabs to load the update.

@@ -3,6 +3,8 @@ import { saveGuildRecord, type PlayerRecord as Player } from '../../guildApi'
 import type { Role } from '../../shared/game/classes'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
+import { DeleteCharacterModal } from './DeleteCharacterModal'
+import { rosterDeletionEnabled } from './deletion'
 import { PlayerForm } from './PlayerForm'
 
 export function PlayerModal({ existing, close, live }: { existing?: Player; close: () => void; live: TabContext }) {
@@ -33,5 +35,9 @@ export function PlayerModal({ existing, close, live }: { existing?: Player; clos
     }
   }
 
-  return <Modal title={existing ? 'Edit member' : 'Add guild member'} onClose={close}><PlayerForm player={existing} roster={live.data.roster} busy={live.feedback.busy} onSubmit={savePlayer} onCancel={close} /></Modal>
+  const current = existing && live.data.roster.find((player) => player.id === existing.id)
+  return <Modal title={existing ? 'Edit member' : 'Add guild member'} onClose={close}><PlayerForm player={existing} roster={live.data.roster} busy={live.feedback.busy} onSubmit={savePlayer} onCancel={close} />{rosterDeletionEnabled && current && live.identity.canEditRoster && !live.identity.isPreviewing && <button type="button" className="button button-danger roster-delete-button" disabled={live.feedback.busy || !live.data.leadershipLoaded || live.data.unreadable > 0} onClick={() => {
+    const roster = live.data.roster
+    live.openModal(({ close: closeDelete, live: liveDelete }) => <DeleteCharacterModal player={current} roster={roster} close={closeDelete} live={liveDelete} />)
+  }}>Delete character</button>}</Modal>
 }

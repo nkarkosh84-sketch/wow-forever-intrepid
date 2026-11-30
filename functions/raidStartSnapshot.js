@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 import { logger } from 'firebase-functions'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 const captureStatuses = ['accept', 'tentative', 'absent', 'late', 'bench']
 const groupsBySize = { 10: ['blue', 'yellow', 'red', 'white'], 20: ['green', 'pink'], 40: ['brown'] }
@@ -521,6 +522,7 @@ async function prepareCapture(db, guildRef, raidRef, raidId, now, attempt) {
     const manifest = await tx.get(snapshotRef(raidRef))
     if (manifest.exists && manifest.data().status === 'complete') return { status: 'complete' }
     if (manifest.exists && manifest.data().status === 'failed') return { status: 'terminal-failure' }
+    await assertRosterDependencyWriteAllowed(tx, guildRef)
     const [raidDoc, planDoc] = await Promise.all([tx.get(raidRef), tx.get(raidRef.collection('planning').doc('working'))])
     if (!raidDoc.exists) throw new PermanentAuditError('Raid referenced by the snapshot work record no longer exists.')
     const raid = raidDoc.data()
@@ -548,6 +550,7 @@ async function prepareCapture(db, guildRef, raidRef, raidId, now, attempt) {
       roster,
       members,
     })
+    await assertRosterDependencyWriteAllowed(tx, guildRef, ...source.characters.flatMap((character) => [character.id, character.mainId]))
     const hash = contentHash(source)
     const existing = manifest.data()
     if (existing) {

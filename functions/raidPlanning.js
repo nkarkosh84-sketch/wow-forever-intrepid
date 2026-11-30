@@ -3,6 +3,7 @@ import { HttpsError } from 'firebase-functions/v2/https'
 import { id, input, membership } from './access.js'
 import { standingDefinitions } from './standingTeams.js'
 import { isRaidReady } from './readiness.js'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 const activeRoles = ['Guild Leader', 'Raid Leader', 'Member']
 const defaultNames = { blue: 'Blue', yellow: 'Yellow', red: 'Red', white: 'White', green: 'Green', pink: 'Pink', brown: 'Brown' }
@@ -87,6 +88,13 @@ function writePlan(tx, ref, plan) {
   tx.set(ref, { ...plan, updatedAt: FieldValue.serverTimestamp() })
 }
 
+function seededCharacterIds(plan) {
+  return [
+    ...plan.invitations.map((entry) => entry.mainId),
+    ...plan.lineups.flatMap((lineup) => [...lineup.bench, ...lineup.teams.flatMap((team) => team.characterIds)]),
+  ]
+}
+
 export async function initializePlanning(db, request) {
   const data = input(request, ['guildId', 'raidId'])
   const guild = db.collection('guilds').doc(data.guildId)
@@ -100,6 +108,7 @@ export async function initializePlanning(db, request) {
       ...standingDefinitions.map((definition) => tx.get(guild.collection(definition.collection))), tx.get(guild.collection('settings').doc('general')),
     ])
     const plan = seedPlanning(context.raid, context.roster, context.members, context.readiness, { 10: records(assignments10), 20: records(assignments20), 40: records(assignments40) }, settings.data(), context.signups, context.absences)
+    await assertRosterDependencyWriteAllowed(tx, guild, ...seededCharacterIds(plan))
     requireOpen(context.raid)
     writePlan(tx, planningRef(raidRef), { ...plan, createdAt: FieldValue.serverTimestamp(), initializedBy: data.uid })
   })
@@ -115,6 +124,7 @@ export async function synchronizePlanning(db, guildId, raidId) {
     const plan = checkedPlan(context.plan)
     const additions = eligibleInvitations(context.roster, context.members, context.readiness).filter((entry) => !plan.invitations.some((invited) => invited.uid === entry.uid))
     if (!additions.length) return
+    await assertRosterDependencyWriteAllowed(tx, guild, ...additions.map((entry) => entry.mainId))
     if (!open(context.raid)) return
     writePlan(tx, planningRef(ref), { ...plan, revision: plan.revision + 1, invitations: [...plan.invitations, ...additions] })
   })
@@ -146,6 +156,7 @@ export async function changePlacement(db, request) {
       throw new HttpsError('invalid-argument', 'Choose a destination in this lineup.')
     }
     if (data.destination !== 'unassigned') {
+      await assertRosterDependencyWriteAllowed(tx, guild, data.characterId)
       const owner = characterOwner(data.characterId, context.roster, context.members)
       const character = context.roster.find((entry) => entry.id === data.characterId)
       const signup = context.signups.find((entry) => entry.id === owner?.id)
@@ -246,6 +257,7 @@ export async function createScheduledRaid(db, request) {
     const snapshots = data.zones.map((zone) => ({ id: zone.id, name: zone.name.trim(), size: zone.size }))
     const raid = { name: data.name.trim(), date: data.date, time: data.time, startsAt, zones: snapshots, size: Math.max(...snapshots.map((zone) => zone.size)), ...(data.description?.trim() ? { description: data.description.trim() } : {}), createdBy: data.uid, createdAt: FieldValue.serverTimestamp() }
     const plan = seedPlanning(raid, records(roster), records(members), records(readiness), { 10: records(assignments10), 20: records(assignments20), 40: records(assignments40) }, settings.data(), [], records(absences))
+    await assertRosterDependencyWriteAllowed(tx, guild, ...seededCharacterIds(plan))
     tx.create(ref, raid)
     writePlan(tx, planningRef(ref), { ...plan, createdAt: FieldValue.serverTimestamp(), initializedBy: data.uid })
   })

@@ -90,36 +90,36 @@ function awards(db: Firestore, count: number, spread: boolean) {
 }
 
 describe('audited priority writes in one batch', () => {
-  test('16 new priorities, each with its entry, fit', async () => {
+  test('15 new priorities, each with its entry, fit', async () => {
     await settings()
-    await expectAllowed(creates(dbFor(WHO), 16))
+    await expectAllowed(creates(dbFor(WHO), 15))
   })
-  // KNOWN GAP: the lookup limit, not a rule, stops the 17th. The app sends at most 10 at a time.
-  test('KNOWN GAP: 17 new priorities are refused for lack of lookups', async () => {
+  // The deletion guard adds one shared lookup. The app sends at most 10 at a time.
+  test('KNOWN GAP: 16 new priorities are refused for lack of lookups', async () => {
     await settings()
-    await expectDenied(creates(dbFor(WHO), 17))
-  })
-
-  test('16 priority edits, each with its entry, fit', async () => {
-    await settings()
-    await seedPriorities('old', 16)
-    await expectAllowed(edits(dbFor(WHO), 16))
-  })
-  test('KNOWN GAP: 17 priority edits are refused for lack of lookups', async () => {
-    await settings()
-    await seedPriorities('old', 17)
-    await expectDenied(edits(dbFor(WHO), 17))
+    await expectDenied(creates(dbFor(WHO), 16))
   })
 
-  test('16 priority deletes, each with its entry, fit', async () => {
+  test('15 priority edits, each with its entry, fit', async () => {
+    await settings()
+    await seedPriorities('old', 15)
+    await expectAllowed(edits(dbFor(WHO), 15))
+  })
+  test('KNOWN GAP: 16 priority edits are refused for lack of lookups', async () => {
     await settings()
     await seedPriorities('old', 16)
-    await expectAllowed(deletes(dbFor(WHO), 16))
+    await expectDenied(edits(dbFor(WHO), 16))
   })
-  test('KNOWN GAP: 17 priority deletes are refused for lack of lookups', async () => {
+
+  test('15 priority deletes, each with its entry, fit', async () => {
     await settings()
-    await seedPriorities('old', 17)
-    await expectDenied(deletes(dbFor(WHO), 17))
+    await seedPriorities('old', 15)
+    await expectAllowed(deletes(dbFor(WHO), 15))
+  })
+  test('KNOWN GAP: 16 priority deletes are refused for lack of lookups', async () => {
+    await settings()
+    await seedPriorities('old', 16)
+    await expectDenied(deletes(dbFor(WHO), 16))
   })
 })
 
@@ -196,13 +196,13 @@ describe('audited loot table writes in one batch', () => {
 })
 
 describe('audited awards from a priority in one batch', () => {
-  test('14 awards against the same priority, each with its entry, fit', async () => {
+  test('13 name-only awards against the same priority, each with its entry, fit', async () => {
     await settings()
-    await expectAllowed(awards(dbFor(WHO), 14, false))
+    await expectAllowed(awards(dbFor(WHO), 13, false))
   })
-  test('KNOWN GAP: 15 awards against the same priority are refused for lack of lookups', async () => {
+  test('KNOWN GAP: 14 name-only awards against the same priority are refused for lack of lookups', async () => {
     await settings()
-    await expectDenied(awards(dbFor(WHO), 15, false))
+    await expectDenied(awards(dbFor(WHO), 14, false))
   })
 
   // Each distinct priority is looked up twice (exists and get), so a batch that spreads awards across priorities runs out sooner. The app
@@ -242,24 +242,24 @@ function idAwards(db: Firestore, count: number, distinct: boolean) {
 }
 
 describe('audited awards by roster id in one batch', () => {
-  test('13 awards to the same character fit', async () => {
+  test('12 awards to the same character fit', async () => {
     await settings()
     await seedIdPriority()
-    await expectAllowed(idAwards(dbFor(WHO), 13, false))
+    await expectAllowed(idAwards(dbFor(WHO), 12, false))
   })
-  test('KNOWN GAP: 14 awards to the same character are refused for lack of lookups', async () => {
+  test('KNOWN GAP: 13 awards to the same character are refused for lack of lookups', async () => {
     await settings()
     await seedIdPriority()
-    await expectDenied(idAwards(dbFor(WHO), 14, false))
+    await expectDenied(idAwards(dbFor(WHO), 13, false))
   })
-  test('7 awards, each to a different character, fit', async () => {
+  test('6 awards, each to a different character, fit', async () => {
     await settings()
     await seedIdPriority()
-    await expectAllowed(idAwards(dbFor(WHO), 7, true))
+    await expectAllowed(idAwards(dbFor(WHO), 6, true))
   })
-  test('KNOWN GAP: 8 awards, each to a different character, are refused for lack of lookups', async () => {
+  test('KNOWN GAP: 7 awards, each to a different character, are refused for lack of lookups', async () => {
     await settings()
     await seedIdPriority()
-    await expectDenied(idAwards(dbFor(WHO), 8, true))
+    await expectDenied(idAwards(dbFor(WHO), 7, true))
   })
 })

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { ArrowDown, ArrowUp, Check, ClipboardList, Lock, LockOpen, Pencil, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ClipboardList, Lock, LockOpen, Pencil, X } from 'lucide-react'
 import type { AwardRecord as Award, PriorityRecord as LootPriority } from '../../guildApi'
 import { encounterArt, lootArt } from '../../shared/art'
 import { ArtIcon } from '../../shared/ui/ArtIcon'
@@ -8,6 +8,8 @@ import { readLines, type Who } from '../../shared/game/candidates'
 import { classAccent } from '../../shared/game/classes'
 import { awardsForPriority, isRemovedAward, listingProgress, type PriorityLookup } from './completion'
 import { carriedLabel } from './carried'
+import { bossCollapseKey, dungeonCollapseKey } from './collapse'
+import { setGroupsClosed, useClosedGroups } from './collapsedGroups'
 import { groupPriorities, type DungeonGroup } from './groupPriorities'
 import { toggleOrderLock, useUnlockedOrders } from './orderLock'
 import { zoneStyle, type ZoneColors } from './useZoneColors'
@@ -17,8 +19,10 @@ import './PriorityList.css'
 import './ReceiptFix.css'
 
 // canEdit: the list can be changed (Add, Edit, reorder). canAward: loot can be awarded from it. Neither holds in a closed phase; `notice` says why.
-export function PriorityList({ priorities, awards, lookup, who, canEdit, canAward, notice, busy, grouped, bossOrder, zoneColors, phaseName, onEdit, onAward, onMoveCandidate, onFixReceipt }: { priorities: LootPriority[]; grouped: boolean; bossOrder: (dungeon: string) => string[]; zoneColors: ZoneColors; awards: Award[]; lookup: PriorityLookup; who: Who; canEdit: boolean; canAward: boolean; notice?: string; busy: boolean; onEdit: (priority: LootPriority) => void; onAward: (priority: LootPriority) => void; onMoveCandidate: (priority: LootPriority, index: number, direction: -1 | 1) => void; onFixReceipt: (priority: LootPriority, award: Award) => void; phaseName: (no: number) => string }) {
+// collapseScope: what the list is searched or filtered by (collapseScope in collapse.ts), which decides which closed headings apply.
+export function PriorityList({ priorities, awards, lookup, who, canEdit, canAward, notice, busy, grouped, collapseScope, bossOrder, zoneColors, phaseName, onEdit, onAward, onMoveCandidate, onFixReceipt }: { priorities: LootPriority[]; grouped: boolean; collapseScope: string; bossOrder: (dungeon: string) => string[]; zoneColors: ZoneColors; awards: Award[]; lookup: PriorityLookup; who: Who; canEdit: boolean; canAward: boolean; notice?: string; busy: boolean; onEdit: (priority: LootPriority) => void; onAward: (priority: LootPriority) => void; onMoveCandidate: (priority: LootPriority, index: number, direction: -1 | 1) => void; onFixReceipt: (priority: LootPriority, award: Award) => void; phaseName: (no: number) => string }) {
   const unlocked = useUnlockedOrders()
+  const closed = useClosedGroups(collapseScope)
   const row = (priority: LootPriority, index: number) => {
     const progress = listingProgress(priority, awards, lookup, who)
     const lines = readLines(priority)
@@ -43,16 +47,21 @@ export function PriorityList({ priorities, awards, lookup, who, canEdit, canAwar
     </article>
   }
   // Grouped: a heading for each dungeon and for each boss in it, then its rows. The animation index runs on through all the rows.
+  // A heading's name is a button that closes or opens it (UX-012): a closed dungeon hides its bosses, a closed boss hides its rows, and the count stays.
   let position = 0
   // The color of a dungeon's heading is that of its priorities (by their zone number, so a renamed zone keeps its color), else of the zone with that name.
   const headingColor = (group: DungeonGroup<LootPriority>) => group.bosses.flatMap((boss) => boss.priorities).map((priority) => zoneColors.ofPriority(priority)).find(Boolean) ?? zoneColors.ofName(group.dungeon)
   const headingArt = (group: DungeonGroup<LootPriority>) => group.bosses.flatMap((boss) => boss.priorities).map((priority) => zoneColors.artOfPriority(priority)).find(Boolean) ?? zoneColors.artOfName(group.dungeon)
+  const toggle = (key: string, name: string) => {
+    const open = !closed.has(key)
+    return <button type="button" className="group-toggle" aria-expanded={open} onClick={() => setGroupsClosed(collapseScope, [key], open)}>{open ? <ChevronDown size={14} aria-hidden="true" /> : <ChevronRight size={14} aria-hidden="true" />}{name}</button>
+  }
   const groupedRows = () => groupPriorities(priorities, bossOrder).flatMap((group) => [
-    <div key={`d-${group.key}`} className={['priority-dungeon', headingColor(group) ? 'zone-colored' : '', headingArt(group) ? 'zone-arted' : ''].filter(Boolean).join(' ')} style={zoneStyle(headingColor(group), headingArt(group))} role="heading" aria-level={3}>{group.dungeon || 'Other priorities'}<span>{group.count} {group.count === 1 ? 'item' : 'items'}</span></div>,
-    ...group.bosses.flatMap((boss) => [
-      <div key={`b-${boss.key}`} className={headingColor(group) ? 'priority-boss zone-colored' : 'priority-boss'} style={zoneStyle(headingColor(group))} role="heading" aria-level={4}>{boss.boss || 'No encounter noted'}<span>{boss.priorities.length}</span></div>,
-      ...boss.priorities.map((priority) => row(priority, position++)),
-    ]),
+    <div key={`d-${group.key}`} className={['priority-dungeon', headingColor(group) ? 'zone-colored' : '', headingArt(group) ? 'zone-arted' : ''].filter(Boolean).join(' ')} style={zoneStyle(headingColor(group), headingArt(group))} role="heading" aria-level={3}>{toggle(dungeonCollapseKey(group.key), group.dungeon || 'Other priorities')}<span>{group.count} {group.count === 1 ? 'item' : 'items'}</span></div>,
+    ...(closed.has(dungeonCollapseKey(group.key)) ? [] : group.bosses.flatMap((boss) => [
+      <div key={`b-${boss.key}`} className={headingColor(group) ? 'priority-boss zone-colored' : 'priority-boss'} style={zoneStyle(headingColor(group))} role="heading" aria-level={4}>{toggle(bossCollapseKey(boss.key), boss.boss || 'No encounter noted')}<span>{boss.priorities.length}</span></div>,
+      ...(closed.has(bossCollapseKey(boss.key)) ? [] : boss.priorities.map((priority) => row(priority, position++))),
+    ])),
   ])
   return <div className="priority-list">{notice && <p className="phase-notice" role="note">{notice}</p>}{grouped ? groupedRows() : priorities.map(row)}{!priorities.length && <div className="empty-state"><span className="empty-icon"><ClipboardList size={21} /></span><strong>No priorities found</strong><p>Leaders add items from Browse drops. Adjust your search or filters to see more.</p></div>}</div>
 }

@@ -3,8 +3,9 @@ import { after, beforeEach, describe, test } from 'node:test'
 import { deleteApp, initializeApp } from 'firebase-admin/app'
 import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { changePlacement, createScheduledRaid, eligibleInvitations, initializePlanning, planningRef, startInstant, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
-import { addAbsence, removeAbsence, saveResponse, synchronizeRaid } from './raids.js'
+import { addAbsence, removeAbsence, updateAbsence, saveResponse, synchronizeRaid } from './raids.js'
 import { changeStandingTeam } from './standingTeams.js'
+import { acquireDeletionFreeze, releaseDeletionFreeze } from './rosterDeletionFreeze.js'
 import { readinessChecks } from '../src/shared/members/readiness.ts'
 
 const readyRecord = () => ({ schemaVersion: 1, ready: true, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, true])) })
@@ -51,6 +52,78 @@ beforeEach(async () => {
   await batch.commit()
 })
 after(() => deleteApp(app))
+
+describe('raid references during roster deletion', () => {
+  const create = () => createScheduledRaid(db, request({
+    raidId: 'new', date: '2090-06-12', time: '21:00', name: 'Invented Raid',
+    zones: [{ id: 'z10', name: 'Invented Zone', size: 10 }],
+  }))
+  const absence = () => addAbsence(db, request({ startDate: '2090-06-11', endDate: '2090-06-11' }, 'member'))
+  const guard = () => guild.collection('settings').doc('rosterDeletionGuard')
+
+  test('raid creation and initial roster copying wait for the freeze', async () => {
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(create(), 'failed-precondition')
+    await denied(initialize(), 'failed-precondition')
+    assert.equal((await guild.collection('raids').doc('new').get()).exists, false)
+    assert.equal(await plan(), undefined)
+    await releaseDeletionFreeze(db, guild, token)
+    await create()
+    await initialize()
+    assert.ok(await plan())
+  })
+
+  test('response and placements pause but unassignment remains available', async () => {
+    await initialize()
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(respond(), 'failed-precondition')
+    await denied(move('main', 'bench'), 'failed-precondition')
+    assert.equal((await raid.collection('signups').doc('member').get()).exists, false)
+    await move('main', 'unassigned')
+    await releaseDeletionFreeze(db, guild, token)
+    await respond()
+    await move('main', 'bench')
+    assert.deepEqual((await plan()).lineups.find((entry) => entry.size === 10).bench, ['main'])
+  })
+
+  test('invitation synchronization retries instead of dropping a frozen update', async () => {
+    await guild.collection('characterReadiness').doc('main').set({ ready: false })
+    await initialize()
+    await guild.collection('characterReadiness').doc('main').set(readyRecord())
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(synchronizePlanning(db, guild.id, raid.id), 'failed-precondition')
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), false)
+    await releaseDeletionFreeze(db, guild, token)
+    await synchronizePlanning(db, guild.id, raid.id)
+    assert.equal((await plan()).invitations.some((entry) => entry.uid === 'member'), true)
+  })
+
+  test('absence creation, edit, removal and synchronization do not introduce signups during a freeze', async () => {
+    const old = guild.collection('afkEntries').doc('old')
+    await old.set({ userId: 'member', displayName: 'Invented Raider', startDate: '2090-06-11', endDate: '2090-06-11' })
+    const token = await acquireDeletionFreeze(db, guild, 'leader')
+    await denied(absence(), 'failed-precondition')
+    await denied(removeAbsence(db, request({ entryId: old.id }, 'member')), 'failed-precondition')
+    await denied(updateAbsence(db, request({ entryId: old.id, startDate: '2090-06-10', endDate: '2090-06-11' }, 'member')), 'failed-precondition')
+    await denied(synchronizeRaid(db, guild.id, raid.id), 'failed-precondition')
+    assert.equal((await raid.collection('signups').doc('member').get()).exists, false)
+    assert.equal((await old.get()).exists, true)
+    await releaseDeletionFreeze(db, guild, token)
+    await synchronizeRaid(db, guild.id, raid.id)
+    assert.equal((await raid.collection('signups').doc('member').get()).data().status, 'absent')
+  })
+
+  test('deleted IDs and malformed guards fail closed when new references are written', async () => {
+    await guard().set({ deletedIds: ['main'] })
+    await denied(create(), 'failed-precondition')
+    await denied(initialize(), 'failed-precondition')
+    await denied(respond(), 'failed-precondition')
+    await denied(absence(), 'failed-precondition')
+    await guard().set({ deletedIds: ['duplicate', 'duplicate'] })
+    await denied(create(), 'failed-precondition')
+    await denied(respond(), 'failed-precondition')
+  })
+})
 
 describe('scheduled raid creation and copying', () => {
   test('creates raid and independent working lineup atomically with zone snapshots', async () => {

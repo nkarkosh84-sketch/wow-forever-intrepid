@@ -102,6 +102,8 @@ export function buildNight(input: NightInput): NightResult {
   const locked = new Set(input.locked ?? [])
   const kOf = new Map<string, number>()
   input.roster.forEach((player, index) => { if (!kOf.has(player.id)) kOf.set(player.id, index + 1) })
+  // The entries with no surname, counted by name, so ten of one name make one warning instead of ten.
+  const noSurname = new Map<string, number>()
   const roster: NightPlayer[] = input.roster.map((player, index) => {
     const k = index + 1
     const who = `Roster entry ${k} (${player.name})`
@@ -112,7 +114,7 @@ export function buildNight(input: NightInput): NightResult {
     tooLong(player.className, NIGHT_LIMITS.classRole, `${who}'s class`)
     tooLong(player.role, NIGHT_LIMITS.classRole, `${who}'s role`)
     const surname = present(player.surname)
-    if (surname === undefined) warnings.push(`${player.name} has no surname, so the addon matches no game character to them.`)
+    if (surname === undefined) noSurname.set(player.name, (noSurname.get(player.name) ?? 0) + 1)
     const main = player.mainId !== undefined && player.mainId !== player.id ? kOf.get(player.mainId) : undefined
     return {
       k,
@@ -125,6 +127,9 @@ export function buildNight(input: NightInput): NightResult {
       locked: locked.has(player.id) ? true : undefined,
     }
   })
+  noSurname.forEach((count, name) => warnings.push(count === 1
+    ? `${name} has no surname, so the addon matches no game character to them.`
+    : `${count.toLocaleString('en-US')} characters named ${name} have no surname, so the addon matches none of them to a game character.`))
 
   // Priorities (choices 1, 2, 5, 6).
   const zones = input.zones === undefined ? undefined : new Set(input.zones)

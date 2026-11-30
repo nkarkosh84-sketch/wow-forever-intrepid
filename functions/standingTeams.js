@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { HttpsError } from 'firebase-functions/v2/https'
 import { id, input, membership } from './access.js'
 import { isRaidReady } from './readiness.js'
+import { assertRosterDependencyWriteAllowed } from './rosterDeletionFreeze.js'
 
 export const standingDefinitions = [
   { size: 10, collection: 'teamAssignments', teams: ['blue', 'yellow', 'red', 'white'] },
@@ -19,6 +20,7 @@ export async function changeStandingTeam(db, request) {
   await db.runTransaction(async (tx) => {
     const member = await membership(tx, guild, data.uid)
     if (!['Guild Leader', 'Raid Leader'].includes(member.role)) throw new HttpsError('permission-denied', 'Only Guild and Raid Leaders can edit standing teams.')
+    if (data.team !== null) await assertRosterDependencyWriteAllowed(tx, guild, data.characterId)
     const [roster, assignments, readiness] = await Promise.all([
       tx.get(guild.collection('roster')), tx.get(guild.collection(definition.collection)), tx.get(guild.collection('characterReadiness').doc(data.characterId)),
     ])
