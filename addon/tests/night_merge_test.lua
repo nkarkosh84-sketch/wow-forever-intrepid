@@ -329,6 +329,54 @@ test("Night.write carries the zone names, without the wrong entries, with and wi
   is_true(Night.write(readFixture("night-small")):find('"zones":[', 1, true) == nil)
 end)
 
+-- Received dates (draft 8) ---------------------------------------------------------------------------------------------------
+
+test("a merge keeps each line's received date: the copy's own, and a kept priority's through its renumbered lines", function()
+  local before = held(smallWith(function(model)
+    withZone992(model)
+    model.priorities[4].lines[2].awardedAt = "2025-12-03" -- Ves Tallow, who is not in night-scoped's roster
+    model.priorities[4].lines[1] = { k = 4, awarded = true, awardedAt = "2026-11-28" } -- Zoe, who is k 5 there
+  end))
+  local copy = readFixture("night-scoped")
+  local night = Night.merge(before, copy, SCOPED_AT)
+  local belt = byId(night, "pr-belt")
+  deep_eq(belt.lines[1], { k = 5, awarded = true, awardedAt = "2026-11-28" })
+  deep_eq(belt.lines[2], { name = "Ves Tallow", awarded = true, awardedAt = "2025-12-03" })
+  -- the copy's own lines keep theirs, as they came
+  for position, line in ipairs(byId(night, "pr-blade").lines) do
+    eq(line.awardedAt, copy.priorities[1].lines[position].awardedAt)
+  end
+end)
+
+test("a copy that changes only a received date changes the priority (its receipt moved); the same date again does not", function()
+  local function dated(date)
+    return smallWith(function(model) model.priorities[1].lines[1].awardedAt = date end)
+  end
+  local before = held(dated("2026-11-28"))
+  local d = Night.diff(before, dated("2026-12-02"))
+  deep_eq(ids(d.changed), { "pr-blade" })
+  eq(#Night.diff(before, dated("2026-11-28")).changed, 0)
+  -- (the signature tells a date from none)
+  is_true(Night.signature(dated("2026-11-28").priorities[1], {}) ~= Night.signature(dated(nil).priorities[1], {}))
+end)
+
+test("Night.write carries each received date, with and without the council notes, and leaves out a wrong one", function()
+  local result = smallWith(function(model)
+    model.priorities[1].lines[1].awardedAt = "2026-11-28"
+    model.priorities[2].lines[1].awardedAt = "2026-02-30" -- (left out with the row error pr-cloak/line:1)
+  end)
+  deep_eq(result.rowErrors, { "pr-cloak/line:1" })
+  for _, options in ipairs({ {}, { notes = false } }) do
+    local text = Night.write(result, options)
+    is_true(text:find('{"k":1,"awarded":true,"awardedAt":"2026-11-28"}', 1, true) ~= nil)
+    local again = Night.read(text)
+    eq(again.ok, true)
+    deep_eq(again.rowErrors, {})
+    eq(again.priorities[1].lines[1].awardedAt, "2026-11-28")
+    deep_eq(again.priorities[2].lines[1], { name = "Garrick Vole", awarded = true })
+  end
+end)
+
 -- Writing a night (Night.encode, Night.write) ------------------------------------------------------------------------------
 
 test("Night.encode writes each good night fixture byte for byte from its model", function()

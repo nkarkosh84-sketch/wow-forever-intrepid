@@ -16,13 +16,15 @@
 -- A check never raises for bad input and never changes the payload. It returns
 --   { ok = false, code = "E_PAYLOAD", message = "..." }   a top-level field is wrong: keep the current night
 --   { ok = true, model = <the payload>, schema = n,
---     rowErrors = { "raid", "roster:3", "pr-cloak", ... },   the names of the spec (section 2), in the order found
+--     rowErrors = { "raid", "roster:3", "pr-cloak", "pr-blade/line:1", ... },   the names of the spec (section 2), in the order found
+--                                                            ("pr-blade/line:1": a wrong received date, left out of that line only)
 --     problems = { { name = "pr-cloak", kind = "priority", reason = "line 3: unknown player" }, ... },
 --     raid = <the raid, or nil when there is none or it is wrong>,
 --     known = { { id = ..., rev = ... }, ... },
 --     roster = { <the valid entries, in order> }, byK = { [k] = <valid entry> },
 --     bosses = { <the valid bosses> }, zones = { <the valid zone names (draft 7): { zoneId, name }, in the copy's order> },
---     priorities = { <the priorities that are shown> }, skipped = { { name = ..., item = ..., reason = ... }, ... } }
+--     priorities = { <the priorities that are shown: the payload's own, or a copy without a wrong received date> },
+--     skipped = { { name = ..., item = ..., reason = ... }, ... } }
 -- A bug in this code does not raise either: it comes back as E_PAYLOAD with `internal = true`.
 
 local _, ns = ...
@@ -100,6 +102,35 @@ local function lineProblem(line, validKs)
   if line.done ~= nil then return "only a note can be done" end
   if not isTrue(line.awarded) then return "awarded is not true" end
   return nil
+end
+
+-- Why a line's received date (draft 8: `awardedAt`, the date of the award that satisfied the line) is wrong, or nil when it is fine
+-- or absent. It only dates the line, so a wrong one is left out with a row error and the line and its priority stay.
+local function dateProblem(line)
+  if line.awardedAt == nil then return nil end
+  if line.text ~= nil then return "a note has no received date" end
+  if line.awarded ~= true then return "a line not awarded has no received date" end
+  if not Check.isCalendarDate(line.awardedAt) then return "the received date is not a day on the calendar" end
+  return nil
+end
+
+-- A priority with the received dates of these lines (position -> true) left out: a copy, so the payload is not changed.
+local function withoutDates(p, positions)
+  local copy, lines = {}, Json.list()
+  for key, value in pairs(p) do copy[key] = value end
+  for position, line in ipairs(p.lines) do
+    if positions[position] then
+      local kept = {}
+      for key, value in pairs(line) do
+        if key ~= "awardedAt" then kept[key] = value end
+      end
+      lines[position] = kept
+    else
+      lines[position] = line
+    end
+  end
+  copy.lines = lines
+  return copy
 end
 
 -- Why a priority is wrong (its id is checked apart), or nil. One bad line skips the whole priority: showing it
@@ -225,7 +256,17 @@ local function checkContent(m)
       bad(name, "priority", reason)
       skipped[#skipped + 1] = { name = name, item = (isObject(p) and type(p.item) == "string") and p.item or nil, reason = reason }
     else
-      priorities[#priorities + 1] = p
+      -- (a wrong received date: the row error "<id>/line:<n>", and the priority without that date)
+      local dropped
+      for position, line in ipairs(p.lines) do
+        local dateWhy = dateProblem(line)
+        if dateWhy then
+          bad(id .. "/line:" .. position, "date", "line " .. position .. ": " .. dateWhy)
+          dropped = dropped or {}
+          dropped[position] = true
+        end
+      end
+      priorities[#priorities + 1] = dropped and withoutDates(p, dropped) or p
     end
   end
 
@@ -286,7 +327,8 @@ local function fullName(p)
 end
 
 -- A priority's content as one string, with its character lines by roster id, so the same priority in two copies whose
--- rosters are numbered differently compares equal. `rev` is left out: an award changes the marks and not the revision.
+-- rosters are numbered differently compares equal. `rev` is left out: an award changes the marks and not the revision. A line's
+-- received date (draft 8) counts as its mark does: a receipt moved to another night's award changes the priority.
 function Night.signature(priority, byK)
   local parts = {
     tostring(priority.item), tostring(priority.itemId), tostring(priority.encounter), tostring(priority.npcId),
@@ -302,7 +344,8 @@ function Night.signature(priority, byK)
     else
       who = "t" .. tostring(line.text)
     end
-    parts[#parts + 1] = who .. (line.awarded and "+a" or "") .. (line.done and "+d" or "")
+    parts[#parts + 1] = who .. (line.awarded and "+a" or "") .. (line.awardedAt and ("@" .. tostring(line.awardedAt)) or "")
+      .. (line.done and "+d" or "")
   end
   return table.concat(parts, "\31")
 end
@@ -349,8 +392,8 @@ function Night.diff(held, result)
   return d
 end
 
--- A held priority with its character lines renumbered to the copy's roster (kOfId: roster id -> k). A character who left
--- the roster becomes a name-only line with their full name, as the Raid Desk writes one. nil when a line names a k the
+-- A held priority with its character lines renumbered to the copy's roster (kOfId: roster id -> k), each keeping its mark and its
+-- received date. A character who left the roster becomes a name-only line with their full name, as the Raid Desk writes one. nil when a line names a k the
 -- held roster does not have (the night was changed by hand): the priority is not kept rather than shown with a wrong line.
 local function renumber(p, heldByK, kOfId)
   local copy = {}
@@ -362,9 +405,9 @@ local function renumber(p, heldByK, kOfId)
       if not who then return nil end
       local k = kOfId[who.id]
       if k then
-        lines[#lines + 1] = { k = k, awarded = line.awarded }
+        lines[#lines + 1] = { k = k, awarded = line.awarded, awardedAt = line.awardedAt }
       else
-        lines[#lines + 1] = { name = fullName(who), awarded = line.awarded }
+        lines[#lines + 1] = { name = fullName(who), awarded = line.awarded, awardedAt = line.awardedAt }
       end
     else
       lines[#lines + 1] = line
@@ -459,7 +502,7 @@ end
 -- "notes-officers"), it passes a copy written again without them: from the rows that passed the checks, in the canonical order
 -- of the spec, so it reads exactly as the Raid Desk's would. Fields this build does not know are not written.
 
-local LINE_SHAPE = Json.object({ "k", "name", "text", "awarded", "done" })
+local LINE_SHAPE = Json.object({ "k", "name", "text", "awarded", "awardedAt", "done" })
 local PRIORITY_SHAPE = Json.object({ "id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines" },
   { lines = Json.listOf(LINE_SHAPE) })
 Night.SHAPE = Json.object({ "schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "zones", "priorities" }, {
@@ -597,7 +640,7 @@ function Night.summary(result, now, today, held)
   end
 
   local ignored = {}
-  local byKind = { raid = 0, roster = 0, boss = 0, zones = 0, zone = 0 }
+  local byKind = { raid = 0, roster = 0, boss = 0, zones = 0, zone = 0, date = 0 }
   for _, problem in ipairs(result.problems) do
     if byKind[problem.kind] then byKind[problem.kind] = byKind[problem.kind] + 1 end
   end
@@ -606,6 +649,7 @@ function Night.summary(result, now, today, held)
   if byKind.boss > 0 then ignored[#ignored + 1] = count(byKind.boss, "boss", "bosses") end
   if byKind.zones > 0 then ignored[#ignored + 1] = "the zone names" end
   if byKind.zone > 0 then ignored[#ignored + 1] = count(byKind.zone, "zone name", "zone names") end
+  if byKind.date > 0 then ignored[#ignored + 1] = count(byKind.date, "received date", "received dates") end
   if #ignored > 0 then sentences[#sentences + 1] = "Ignored: " .. table.concat(ignored, ", ") .. "." end
 
   if today and result.raid and result.raid.date ~= today then

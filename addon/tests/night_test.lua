@@ -258,6 +258,103 @@ test("zone names: the summary says which names were ignored", function()
   is_true(Night.summary(all, AT + 60, nil).text:find("Ignored: the zone names.", 1, true) ~= nil)
 end)
 
+-- Received dates (draft 8) ---------------------------------------------------------------------------------------------------
+
+-- night-small with each line's awardedAt set: { [priority position] = { [line position] = value } }.
+local function withDates(dates)
+  local model = nightModel()
+  for p, lines in pairs(dates) do
+    for n, value in pairs(lines) do model.priorities[p].lines[n].awardedAt = value end
+  end
+  return model
+end
+
+local function lineOf(result, id, n)
+  for _, p in ipairs(result.priorities) do
+    if p.id == id then return p.lines[n] end
+  end
+end
+
+test("received dates: Check.isCalendarDate takes a day on the calendar written YYYY-MM-DD, leap days included", function()
+  for _, good in ipairs({ "2026-11-28", "2025-01-01", "2026-12-31", "2024-02-29", "2000-02-29", "2026-04-30" }) do
+    eq(ns.Check.isCalendarDate(good), true)
+  end
+  for _, bad in ipairs({ "2026-02-29", "1900-02-29", "2026-04-31", "2026-13-01", "2026-00-10", "2026-11-00", "2026-11-32",
+    "26-11-28", "2026-11-28 ", " 2026-11-28", "2026/11/28", "Nov 28", "", 20261128, true, {} }) do
+    eq(ns.Check.isCalendarDate(bad), false)
+  end
+end)
+
+test("received dates: a date on an awarded character or name line is kept, with no row error", function()
+  local result = Night.check(withDates({ [1] = { [1] = "2026-11-28" }, [2] = { [1] = "2025-12-03" } }))
+  is_true(result.ok)
+  deep_eq(result.rowErrors, {})
+  eq(lineOf(result, "pr-blade", 1).awardedAt, "2026-11-28")
+  eq(lineOf(result, "pr-cloak", 1).awardedAt, "2025-12-03")
+  eq(lineOf(result, "pr-blade", 4).awardedAt, nil)
+end)
+
+test("received dates: a wrong one is left out of its line with a row error; the line, its mark and the priority stay", function()
+  local result = Night.check(withDates({
+    [1] = { [1] = "2026-02-30", [2] = "2026-11-28", [3] = "2026-11-28" }, -- impossible day; an open line; an open note
+    [2] = { [1] = 20261128, [2] = "2026-11-28" }, -- a number; a finished note
+    [3] = { [1] = "2026-11-28" }, -- a name line that is not awarded
+  }))
+  is_true(result.ok)
+  deep_eq(sorted(result.rowErrors), { "pr-blade/line:1", "pr-blade/line:2", "pr-blade/line:3", "pr-cloak/line:1",
+    "pr-cloak/line:2", "pr-typed/line:1" })
+  eq(#result.priorities, 3)
+  eq(#result.skipped, 0)
+  for _, p in ipairs(result.priorities) do
+    for _, line in ipairs(p.lines) do eq(line.awardedAt, nil) end
+  end
+  deep_eq(lineOf(result, "pr-blade", 1), { k = 1, awarded = true })
+  deep_eq(lineOf(result, "pr-cloak", 1), { name = "Garrick Vole", awarded = true })
+  deep_eq(lineOf(result, "pr-cloak", 2), { text = "Paladins after the raid lead decides", done = true })
+  local reasons = {}
+  for _, problem in ipairs(result.problems) do reasons[problem.name] = problem.kind .. ": " .. problem.reason end
+  eq(reasons["pr-blade/line:1"], "date: line 1: the received date is not a day on the calendar")
+  eq(reasons["pr-blade/line:2"], "date: line 2: a line not awarded has no received date")
+  eq(reasons["pr-blade/line:3"], "date: line 3: a note has no received date")
+end)
+
+test("received dates: leaving out a wrong one never changes the payload, and a priority with none is the payload's own", function()
+  local model = withDates({ [1] = { [1] = "2026-02-30" }, [2] = { [1] = "2025-12-03" } })
+  local result = Night.check(model)
+  eq(model.priorities[1].lines[1].awardedAt, "2026-02-30")
+  is_true(result.priorities[1] ~= model.priorities[1])
+  eq(result.priorities[1].id, "pr-blade")
+  eq(#result.priorities[1].lines, 4)
+  eq(result.priorities[1].lines[2], model.priorities[1].lines[2])
+  eq(result.priorities[2], model.priorities[2])
+end)
+
+test("received dates: a priority skipped for a bad line names no date of its own", function()
+  local model = withDates({ [1] = { [1] = "bad", [2] = "bad" } })
+  model.priorities[1].lines[4] = { k = 99 }
+  deep_eq(Night.check(model).rowErrors, { "pr-blade" })
+end)
+
+test("received dates: odd values in any line never crash the checks", function()
+  local junk = { 0, -1, 1.5, 0 / 0, math.huge, "", " ", "x", string.rep("y", 600), true, false, {}, Json.list(), "\0" }
+  for _, value in ipairs(junk) do
+    for p = 1, 3 do
+      local result = Night.check(withDates({ [p] = { [1] = value } }))
+      if result.internal then error("a bug: " .. result.message) end
+      is_true(result.ok)
+      eq(#result.priorities, 3)
+    end
+  end
+end)
+
+test("received dates: the summary says how many were ignored", function()
+  local AT = 1796862600
+  local one = Night.check(withDates({ [1] = { [1] = "2026-02-30" } }))
+  eq(Night.summary(one, AT + 60, nil).text, "Night of 2026-12-09, copied 1 minute ago: 6 players, 3 priorities. Ignored: 1 received date.")
+  local two = Night.check(withDates({ [1] = { [1] = "x", [2] = "2026-11-28" } }))
+  is_true(Night.summary(two, AT + 60, nil).text:find("Ignored: 2 received dates.", 1, true) ~= nil)
+end)
+
 -- Robustness -----------------------------------------------------------------------------------------------------------
 
 test("something that is not a night is refused, never a crash", function()
