@@ -20,7 +20,7 @@
 --     raid = <the raid, or nil when there is none or it is wrong>,
 --     known = { { id = ..., rev = ... }, ... },
 --     roster = { <the valid entries, in order> }, byK = { [k] = <valid entry> },
---     bosses = { <the valid bosses> },
+--     bosses = { <the valid bosses> }, zones = { <the valid zone names (draft 7): { zoneId, name }, in the copy's order> },
 --     priorities = { <the priorities that are shown> }, skipped = { { name = ..., item = ..., reason = ... }, ... } }
 -- A bug in this code does not raise either: it comes back as E_PAYLOAD with `internal = true`.
 
@@ -33,6 +33,7 @@ local Json, Ids, Check, Envelope = ns.Json, ns.Ids, ns.Check, ns.Envelope
 local isText, isGameId, isTrue, isObject, isInteger = Check.isText, Check.isGameId, Check.isTrue, Check.isObject, Json.isInteger
 
 local MAX_LINES = 60
+local ZONE_NAME = 80 -- code points of a zone's name (draft 7: the Raid Desk keeps at most 80)
 local OLD_AFTER = 18 * 3600 -- seconds (spec section 4)
 Night.OLD_AFTER = OLD_AFTER
 
@@ -179,6 +180,32 @@ local function checkContent(m)
     end
   end
 
+  -- The zone names (draft 7). They only name headings, so nothing about them refuses the string: a `zones` that is not a list is
+  -- left out, and so is a wrong entry. The first valid entry of a zoneId wins, as with the bosses.
+  local zones, zoneSeen = {}, {}
+  if m.zones ~= nil and not Json.isList(m.zones) then
+    bad("zones", "zones", "zones is not a list, so the string is read without zone names")
+  else
+    for index, z in ipairs(m.zones or {}) do
+      local reason
+      if not isObject(z) then
+        reason = "not an object"
+      elseif not isGameId(z.zoneId) then
+        reason = "zoneId is missing or not a valid id"
+      elseif zoneSeen[z.zoneId] then
+        reason = "zoneId is used by an earlier zone"
+      elseif not isText(z.name, ZONE_NAME, true) then
+        reason = "name is missing, blank or too long"
+      end
+      if reason then
+        bad("zone:" .. index, "zone", reason)
+      else
+        zoneSeen[z.zoneId] = true
+        zones[#zones + 1] = z
+      end
+    end
+  end
+
   -- The priorities. One is named by its id when that is valid and its first use, else by its position.
   local priorities, skipped, seen = {}, {}, {}
   for index, p in ipairs(m.priorities) do
@@ -203,7 +230,7 @@ local function checkContent(m)
 
   return {
     ok = true, model = m, schema = m.schema, rowErrors = errors, problems = problems, raid = raid, known = m.known or {},
-    roster = roster, byK = byK, bosses = bosses, priorities = priorities, skipped = skipped,
+    roster = roster, byK = byK, bosses = bosses, zones = zones, priorities = priorities, skipped = skipped,
   }
 end
 
@@ -228,7 +255,8 @@ end
 -- covers but does not hold was removed (hidden or deleted on the Raid Desk), and the addon's priorities outside what the
 -- copy covers stay, their lines renumbered to the copy's roster. A copy of another phase replaces the night. A copy from a
 -- Raid Desk before draft 6 has no scope and covers the whole phase, which is what it held. The roster, the raid, `known` and
--- the header always come from the copy. Each priority keeps `from`, the time of the copy that brought it, and the night
+-- the header always come from the copy. The zone names (draft 7) are the copy's, plus the names the addon had for zones the copy
+-- does not name that a priority or boss of the merged night is still in. Each priority keeps `from`, the time of the copy that brought it, and the night
 -- keeps `removed` (id -> the time of the copy that removed it), for a later sync that compares rows. The sync of ADDON-004
 -- step B (net/PrioSync) does not read them: it passes on the newest copy whole, which is right only while every copy covers
 -- the whole phase, as Copy for addon makes them today (docs/spec/exchange-v0.md, section 5.3).
@@ -345,6 +373,33 @@ local function renumber(p, heldByK, kOfId)
   return copy
 end
 
+-- The zone names to keep (draft 7): the copy's, and those of the held night for zones the copy does not name, when a priority or
+-- a boss of the merged night is in that zone (else the name could never show). A to Z by name, then by zoneId.
+local function mergeZones(held, result, priorities, bosses)
+  local zones, named, used = Json.list(), {}, {}
+  for _, z in ipairs(result.zones or {}) do
+    named[z.zoneId] = true
+    zones[#zones + 1] = z
+  end
+  for _, rows in ipairs({ priorities, bosses }) do
+    for _, row in ipairs(rows) do
+      if row.zoneId ~= nil then used[row.zoneId] = true end
+    end
+  end
+  for _, z in ipairs(type(held) == "table" and type(held.zones) == "table" and held.zones or {}) do
+    if type(z) == "table" and isGameId(z.zoneId) and type(z.name) == "string" and not named[z.zoneId] and used[z.zoneId] then
+      named[z.zoneId] = true
+      zones[#zones + 1] = z
+    end
+  end
+  table.sort(zones, function(a, b)
+    local x, y = string.lower(a.name), string.lower(b.name)
+    if x ~= y then return x < y end
+    return a.zoneId < b.zoneId
+  end)
+  return zones
+end
+
 -- The night to keep after Import (the shape of db.night), and Night.diff's answer (nil when the copy replaced the night).
 function Night.merge(held, result, importedAt)
   local m = result.model
@@ -377,8 +432,8 @@ function Night.merge(held, result, importedAt)
   for _, p in ipairs(priorities) do removed[p.id] = nil end
   return {
     id = m.id, at = m.at, by = m.by, phase = m.phase, scope = m.scope, raid = result.raid, known = result.known,
-    roster = result.roster, bosses = bosses, priorities = priorities, removed = removed, skipped = #result.skipped,
-    importedAt = importedAt,
+    roster = result.roster, bosses = bosses, zones = mergeZones(d and held or nil, result, priorities, bosses),
+    priorities = priorities, removed = removed, skipped = #result.skipped, importedAt = importedAt,
   }, d
 end
 
@@ -391,12 +446,13 @@ end
 local LINE_SHAPE = Json.object({ "k", "name", "text", "awarded", "done" })
 local PRIORITY_SHAPE = Json.object({ "id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines" },
   { lines = Json.listOf(LINE_SHAPE) })
-Night.SHAPE = Json.object({ "schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "priorities" }, {
+Night.SHAPE = Json.object({ "schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "zones", "priorities" }, {
   scope = Json.object({ "zones" }, { zones = Json.listOf(nil) }),
   raid = Json.object({ "id", "date", "name", "size" }),
   known = Json.listOf(Json.object({ "id", "rev" })),
   roster = Json.listOf(Json.object({ "k", "id", "name", "surname", "class", "role", "main", "locked" })),
   bosses = Json.listOf(Json.object({ "npcId", "name", "zoneId" })),
+  zones = Json.listOf(Json.object({ "zoneId", "name" })),
   priorities = Json.listOf(PRIORITY_SHAPE),
 })
 
@@ -427,7 +483,8 @@ function Night.write(result, options)
   local model = {
     schema = m.schema, id = m.id, at = m.at, by = m.by, phase = m.phase, scope = m.scope, raid = result.raid,
     known = #result.known > 0 and result.known or nil, roster = result.roster,
-    bosses = #result.bosses > 0 and result.bosses or nil, priorities = result.priorities,
+    bosses = #result.bosses > 0 and result.bosses or nil,
+    zones = type(result.zones) == "table" and #result.zones > 0 and result.zones or nil, priorities = result.priorities,
   }
   local copy = only(model, Night.SHAPE)
   if options.notes == false then
@@ -524,13 +581,15 @@ function Night.summary(result, now, today, held)
   end
 
   local ignored = {}
-  local byKind = { raid = 0, roster = 0, boss = 0 }
+  local byKind = { raid = 0, roster = 0, boss = 0, zones = 0, zone = 0 }
   for _, problem in ipairs(result.problems) do
     if byKind[problem.kind] then byKind[problem.kind] = byKind[problem.kind] + 1 end
   end
   if byKind.raid > 0 then ignored[#ignored + 1] = "the raid" end
   if byKind.roster > 0 then ignored[#ignored + 1] = count(byKind.roster, "roster entry", "roster entries") end
   if byKind.boss > 0 then ignored[#ignored + 1] = count(byKind.boss, "boss", "bosses") end
+  if byKind.zones > 0 then ignored[#ignored + 1] = "the zone names" end
+  if byKind.zone > 0 then ignored[#ignored + 1] = count(byKind.zone, "zone name", "zone names") end
   if #ignored > 0 then sentences[#sentences + 1] = "Ignored: " .. table.concat(ignored, ", ") .. "." end
 
   if today and result.raid and result.raid.date ~= today then

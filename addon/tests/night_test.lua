@@ -160,6 +160,104 @@ test("the first roster entry with a k wins, and a later one with the same id los
   eq(result.byK[9], nil)
 end)
 
+-- Zone names (draft 7) ---------------------------------------------------------------------------------------------------
+
+local function withZones(zones)
+  local model = nightModel()
+  model.zones = zones
+  return model
+end
+
+test("zone names: the valid entries are kept in the copy's order, and a night without them has none", function()
+  local result = Night.check(withZones(Json.list({
+    { zoneId = 991, name = "Hollow Test Barrow" }, { zoneId = 992, name = "Sunken Fixture Halls" },
+  })))
+  is_true(result.ok)
+  deep_eq(result.rowErrors, {})
+  eq(#result.zones, 2)
+  eq(result.zones[1].zoneId, 991)
+  eq(result.zones[2].name, "Sunken Fixture Halls")
+  deep_eq(Night.check(nightModel()).zones, {})
+  deep_eq(Night.check(withZones(Json.list())).zones, {})
+end)
+
+test("zone names: a wrong entry is a row error that drops that entry, never the string, and the first of a zoneId wins", function()
+  local result = Night.check(withZones(Json.list({
+    { zoneId = 991, name = "Hollow Test Barrow" },
+    7,
+    { name = "No Id Keep" },
+    { zoneId = 0, name = "Zero Keep" },
+    { zoneId = "992", name = "Text Id Keep" },
+    { zoneId = 991, name = "Hollow Test Barrow Again" },
+    { zoneId = 993, name = "   " },
+    { zoneId = 994 },
+    { zoneId = 995, name = 12 },
+    { zoneId = 996, name = "Nul\0Keep" },
+    { zoneId = 997, name = string.rep("x", 81) },
+    { zoneId = 998, name = string.rep("\195\169", 80) },
+  })))
+  is_true(result.ok)
+  deep_eq(sorted(result.rowErrors), {
+    "zone:10", "zone:11", "zone:2", "zone:3", "zone:4", "zone:5", "zone:6", "zone:7", "zone:8", "zone:9",
+  })
+  eq(#result.zones, 2)
+  eq(result.zones[1].name, "Hollow Test Barrow")
+  eq(result.zones[2].zoneId, 998) -- 80 accented letters are 160 bytes but 80 code points
+  eq(#result.priorities, 3)
+  eq(#result.roster, 6)
+  local reasons = {}
+  for _, problem in ipairs(result.problems) do reasons[problem.name] = problem.reason end
+  eq(reasons["zone:2"], "not an object")
+  eq(reasons["zone:3"], "zoneId is missing or not a valid id")
+  eq(reasons["zone:6"], "zoneId is used by an earlier zone")
+  eq(reasons["zone:7"], "name is missing, blank or too long")
+end)
+
+test("zone names: a later entry of a zoneId counts when the first one was wrong (as with the bosses)", function()
+  local result = Night.check(withZones(Json.list({ { zoneId = 991, name = "" }, { zoneId = 991, name = "Hollow Test Barrow" } })))
+  deep_eq(result.rowErrors, { "zone:1" })
+  eq(#result.zones, 1)
+  eq(result.zones[1].name, "Hollow Test Barrow")
+end)
+
+test("zone names: a zones field that is not a list is left out with the row error zones, and the string still reads", function()
+  for _, odd in ipairs({ { zoneId = 991, name = "Hollow Test Barrow" }, 5, "Hollow Test Barrow", true }) do
+    local result = Night.check(withZones(odd))
+    is_true(result.ok)
+    deep_eq(result.rowErrors, { "zones" })
+    deep_eq(result.zones, {})
+    eq(#result.priorities, 3)
+  end
+end)
+
+test("zone names: odd values in any place of an entry never crash the checks", function()
+  local junk = { 0, -1, 1.5, 0 / 0, math.huge, "", " ", "x", string.rep("y", 600), true, false, {}, Json.list(), "\0" }
+  for _, field in ipairs({ "zoneId", "name" }) do
+    for _, value in ipairs(junk) do
+      local entry = { zoneId = 991, name = "Hollow Test Barrow" }
+      entry[field] = value
+      local result = Night.check(withZones(Json.list({ entry })))
+      if result.internal then error("a bug at " .. field .. ": " .. result.message) end
+      is_true(result.ok)
+    end
+  end
+  for _, value in ipairs(junk) do
+    local result = Night.check(withZones(Json.list({ value })))
+    if result.internal then error("a bug: " .. result.message) end
+    is_true(result.ok)
+  end
+end)
+
+test("zone names: the summary says which names were ignored", function()
+  local AT = 1796862600
+  local one = Night.check(withZones(Json.list({ { zoneId = 991, name = "" } })))
+  eq(Night.summary(one, AT + 60, nil).text, "Night of 2026-12-09, copied 1 minute ago: 6 players, 3 priorities. Ignored: 1 zone name.")
+  local two = Night.check(withZones(Json.list({ 1, 2 })))
+  is_true(Night.summary(two, AT + 60, nil).text:find("Ignored: 2 zone names.", 1, true) ~= nil)
+  local all = Night.check(withZones({}))
+  is_true(Night.summary(all, AT + 60, nil).text:find("Ignored: the zone names.", 1, true) ~= nil)
+end)
+
 -- Robustness -----------------------------------------------------------------------------------------------------------
 
 test("something that is not a night is refused, never a crash", function()

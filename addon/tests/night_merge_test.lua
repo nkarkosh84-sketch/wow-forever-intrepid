@@ -201,6 +201,84 @@ test("without a held night the summary is what it was before draft 6", function(
   is_true(Night.summary(result, SMALL_AT + 7200, nil).text:find("Changes", 1, true) == nil)
 end)
 
+-- Zone names (draft 7) -----------------------------------------------------------------------------------------------------
+
+local function names(night)
+  local out = {}
+  for index, z in ipairs(night.zones) do out[index] = z.zoneId .. "=" .. z.name end
+  return out
+end
+
+local BARROW, HALLS = { zoneId = 991, name = "Hollow Test Barrow" }, { zoneId = 992, name = "Sunken Fixture Halls" }
+
+test("the first copy's zone names are kept on the night, A to Z by name; a copy without them keeps none", function()
+  local night = held(smallWith(function(model)
+    withZone992(model)
+    model.zones = Json.list({ HALLS, { zoneId = 991, name = "an Earlier Name" } })
+  end))
+  deep_eq(names(night), { "991=an Earlier Name", "992=Sunken Fixture Halls" })
+  deep_eq(held(readFixture("night-small")).zones, {})
+end)
+
+test("a merge: the copy's names win, and a held name stays for a zone the copy does not name while a kept row is in it", function()
+  local before = held(smallWith(function(model)
+    withZone992(model)
+    model.zones = Json.list({ { zoneId = 991, name = "Old Barrow Name" }, HALLS })
+  end))
+  -- night-scoped covers zone 991 only: the belt of zone 992 is kept, and so is its zone's name
+  local copy = readFixture("night-scoped")
+  copy.zones = { { zoneId = 991, name = "Hollow Test Barrow" } }
+  local night = Night.merge(before, copy, SCOPED_AT)
+  deep_eq(names(night), { "991=Hollow Test Barrow", "992=Sunken Fixture Halls" })
+  -- a copy that names no zone keeps the held names of zones still in use
+  local bare = readFixture("night-scoped")
+  bare.zones = {}
+  deep_eq(names(Night.merge(before, bare, SCOPED_AT)), { "991=Old Barrow Name", "992=Sunken Fixture Halls" })
+end)
+
+test("a merge drops a held name no priority or boss is in any more, and a copy of another phase keeps only its own names", function()
+  local before = held(smallWith(function(model)
+    withZone992(model)
+    model.zones = Json.list({ BARROW, HALLS })
+  end))
+  -- a copy of the whole phase (no scope) removes the belt and the boss of zone 992 with it
+  local whole = readFixture("night-scoped")
+  whole.model.scope = nil
+  whole.zones = {}
+  deep_eq(names(Night.merge(before, whole, SCOPED_AT)), { "991=Hollow Test Barrow" })
+  local other = readFixture("night-scoped")
+  other.model.phase = 2
+  other.zones = { { zoneId = 993, name = "Glass Test Spire" } }
+  deep_eq(names(Night.merge(before, other, SCOPED_AT)), { "993=Glass Test Spire" })
+end)
+
+test("a held night from a build before 0.0.44 (no zones) or with odd entries merges without a crash", function()
+  local before = held(smallWith(withZone992))
+  before.zones = nil
+  local copy = readFixture("night-scoped")
+  copy.zones = { BARROW }
+  deep_eq(names(Night.merge(before, copy, SCOPED_AT)), { "991=Hollow Test Barrow" })
+  before.zones = { "x", { zoneId = 992 }, { zoneId = "992", name = "Text" }, { zoneId = 992, name = "Sunken Fixture Halls" } }
+  deep_eq(names(Night.merge(before, copy, SCOPED_AT)), { "991=Hollow Test Barrow", "992=Sunken Fixture Halls" })
+end)
+
+test("Night.write carries the zone names, without the wrong entries, with and without the council notes", function()
+  local result = smallWith(function(model)
+    model.zones = Json.list({ BARROW, { zoneId = 0, name = "Bad" }, HALLS })
+  end)
+  deep_eq(result.rowErrors, { "zone:2" })
+  for _, options in ipairs({ {}, { notes = false } }) do
+    local again = Night.read(Night.write(result, options))
+    eq(again.ok, true)
+    deep_eq(again.rowErrors, {})
+    eq(#again.zones, 2)
+    eq(again.zones[1].name, "Hollow Test Barrow")
+    eq(again.zones[2].zoneId, 992)
+  end
+  -- no names: no field
+  is_true(Night.write(readFixture("night-small")):find('"zones":[', 1, true) == nil)
+end)
+
 -- Writing a night (Night.encode, Night.write) ------------------------------------------------------------------------------
 
 test("Night.encode writes each good night fixture byte for byte from its model", function()
