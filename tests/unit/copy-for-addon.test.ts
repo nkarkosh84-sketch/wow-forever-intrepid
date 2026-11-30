@@ -85,7 +85,7 @@ describe('buildNight', () => {
     const [first, second, third] = model.priorities
     assert.deepEqual(first, {
       id: 'pr-blade', rev: undefined, item: 'Blade of Testing', itemId: 900001, encounter: 'Test Hold · Grimjaw', npcId: 990001, zoneId: 991, note: 'Tanks "first", then |DPS|',
-      lines: [{ k: 1, awarded: true }, { k: 2, awarded: undefined }, { text: 'any warlock', done: undefined }, { k: 1, awarded: undefined }, { text: 'done note', done: true }],
+      lines: [{ k: 1, awarded: true, awardedAt: '2026-12-02' }, { k: 2, awarded: undefined }, { text: 'any warlock', done: undefined }, { k: 1, awarded: undefined }, { text: 'done note', done: true }],
     })
     // A name the roster has becomes its character; one it does not have stays a name.
     assert.deepEqual(second?.lines, [{ k: 3, awarded: undefined }, { name: 'Garrick Vole', awarded: undefined }, { k: 4, awarded: undefined }])
@@ -106,7 +106,43 @@ describe('buildNight', () => {
     const named = buildNight({ ...base(), awards: [{ item: 'Cloak of Commas', recipient: 'Garrick Vole', phaseNo: 1 }] })
     assert.deepEqual(named.model.priorities[1]?.lines[1], { name: 'Garrick Vole', awarded: true })
     const carried = { ...base(), priorities: [priority('pr-blade-0', 'Blade of Testing', ['Tess'], ['PlayerTessAAAAAAAAA1'], { phaseNo: 0, hidden: true }), { ...blade, carriedFrom: 'pr-blade-0' }], awards: [award('PlayerTessAAAAAAAAA1', 'Tess', { priorityId: 'pr-blade-0', phaseNo: 0 })] }
-    assert.deepEqual(buildNight(carried).model.priorities[0]?.lines[0], { k: 1, awarded: true })
+    assert.deepEqual(buildNight(carried).model.priorities[0]?.lines[0], { k: 1, awarded: true, awardedAt: '2026-12-02' })
+  })
+
+  it('writes on each received line the date of the award it stands on (draft 8), and on no other line', () => {
+    const { model } = buildNight({ ...base(), awards: [award('PlayerTessAAAAAAAAA1', 'Tess', { awardedAt: '2026-11-28' }), { item: 'Cloak of Commas', recipient: 'Garrick Vole', awardedAt: '2025-12-03', phaseNo: 1 }] })
+    assert.deepEqual(model.priorities[0]?.lines[0], { k: 1, awarded: true, awardedAt: '2026-11-28' })
+    assert.deepEqual(model.priorities[1]?.lines[1], { name: 'Garrick Vole', awarded: true, awardedAt: '2025-12-03' })
+    const dated = model.priorities.flatMap((priority) => priority.lines).filter((line) => 'awardedAt' in line)
+    assert.equal(dated.length, 2)
+    const result = copyForAddon({ ...base(), awards: [award('PlayerTessAAAAAAAAA1', 'Tess', { awardedAt: '2026-11-28' })] })
+    assert.ok(result.ok && result.text.includes('"lines":[{"k":1,"awarded":true,"awardedAt":"2026-11-28"},{"k":2},'))
+  })
+
+  it('writes no date when the award has none or one that is not a day on the calendar; the line stays awarded', () => {
+    for (const awardedAt of [undefined, '', '2026-02-30', '2026-13-01', '2026-12-2', '12/02/2026', ' 2026-12-02', '2026-12-02T20:00', 20261202, null]) {
+      const { model } = buildNight({ ...base(), awards: [award('PlayerTessAAAAAAAAA1', 'Tess', { awardedAt })] })
+      assert.deepEqual(model.priorities[0]?.lines[0], { k: 1, awarded: true }, `awardedAt ${JSON.stringify(awardedAt)}`)
+    }
+    // a leap day is a day on the calendar
+    assert.deepEqual(buildNight({ ...base(), awards: [award('PlayerTessAAAAAAAAA1', 'Tess', { awardedAt: '2024-02-29' })] }).model.priorities[0]?.lines[0], { k: 1, awarded: true, awardedAt: '2024-02-29' })
+  })
+
+  it("dates each received line from its own award: a player listed twice and received once has the date on the first listing only", () => {
+    // Tess is lines 1 and 4 of the blade, Orrin line 2: each received line gets the date of the award it stands on, never another player's
+    const once = buildNight({ ...base(), awards: [award('PlayerOrrinAAAAAAAA2', 'Orrin', { id: 'a-orrin', awardedAt: '2026-11-25' }), award('PlayerTessAAAAAAAAA1', 'Tess', { awardedAt: '2026-12-09' })] })
+    assert.deepEqual(once.model.priorities[0]?.lines.filter((line) => 'k' in line), [{ k: 1, awarded: true, awardedAt: '2026-12-09' }, { k: 2, awarded: true, awardedAt: '2026-11-25' }, { k: 1, awarded: undefined }])
+    // received twice: the oldest award is the first listing's, whatever order the awards come in
+    const twice = buildNight({ ...base(), awards: [award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-late', awardedAt: '2026-12-09' }), award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-early', awardedAt: '2026-11-25' })] })
+    assert.deepEqual(twice.model.priorities[0]?.lines.filter((line) => 'k' in line && line.k === 1), [{ k: 1, awarded: true, awardedAt: '2026-11-25' }, { k: 1, awarded: true, awardedAt: '2026-12-09' }])
+  })
+
+  it('gives a removed award no date: the line takes the date of an award that still counts, or stays open', () => {
+    const removed = award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-removed', awardedAt: '2026-11-25', status: 'removed' })
+    const replaced = buildNight({ ...base(), awards: [removed, award('PlayerTessAAAAAAAAA1', 'Tess', { id: 'a-again', awardedAt: '2026-12-09' })] })
+    assert.deepEqual(replaced.model.priorities[0]?.lines[0], { k: 1, awarded: true, awardedAt: '2026-12-09' })
+    assert.deepEqual(replaced.model.priorities[0]?.lines[3], { k: 1, awarded: undefined })
+    assert.deepEqual(buildNight({ ...base(), awards: [removed] }).model.priorities[0]?.lines[0], { k: 1, awarded: undefined })
   })
 
   it('turns a line whose character left the roster into a name-only line with its stored name', () => {
@@ -205,6 +241,24 @@ describe('copyForAddon', () => {
     assert.equal(result.ok, false)
     assert.ok(!result.ok && result.error.includes('Narrow the zones'))
     assert.ok(!result.ok && result.error.includes(NIGHT_STRING_MAX.toLocaleString('en-US')))
+  })
+
+  it('checks the 100,000-character limit on the string with its received dates in it', () => {
+    // 30 priorities of 8 lines, each line Tess's and received: 240 dates. Council notes (over their limit: only a warning) fill the string to just
+    // under the limit without the dates.
+    const priorities = Array.from({ length: 30 }, (_, index) => priority(`pr-${index}`, `Item ${index}`, Array(8).fill('Tess'), Array(8).fill('PlayerTessAAAAAAAAA1')))
+    const awards = (awardedAt: string) => priorities.flatMap((p) => Array.from({ length: 8 }, (_, n) => award('PlayerTessAAAAAAAAA1', 'Tess', { id: `a-${p.id}-${n}`, priorityId: p.id, item: p.item, awardedAt })))
+    const night = (awardedAt: string, notes: string[]) => ({ ...base(), priorities: priorities.map((p, index) => ({ ...p, councilNote: notes[index] ?? '' })), awards: awards(awardedAt) })
+    const bare = copyForAddon(night('not a date', []))
+    assert.ok(bare.ok)
+    let room = NIGHT_STRING_MAX - 100 - bare.text.length - priorities.length * ',"note":""'.length
+    const notes = priorities.map(() => { const take = Math.min(room, 4000); room -= take; return 'x'.repeat(take) })
+    assert.equal(room, 0)
+    const undated = copyForAddon(night('not a date', notes))
+    assert.ok(undated.ok && undated.text.length > NIGHT_STRING_MAX - 200 && undated.text.length <= NIGHT_STRING_MAX)
+    const dated = copyForAddon(night('2026-12-02', notes))
+    assert.equal(dated.ok, false)
+    assert.ok(!dated.ok && dated.error.includes('Narrow the zones'))
   })
 
   it('refuses a night id, producer or phase the addon would refuse as a whole', () => {

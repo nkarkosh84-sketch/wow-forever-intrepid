@@ -1,4 +1,4 @@
-IM1:night:j:1687:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidD
+IM1:night:j:1712:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidD
 esk/2026.12.09","phase":1,"raid":{"id":"raid-1209","date":"2026-12-09","name
 ":"Wednesday Test Night","size":20},"known":[{"id":"s-tpg4mo-k3p9-1","rev":1
 796262300},{"id":"s-tpg4mo-k3p9-2","rev":1796263500}],"roster":[{"k":1,"id":
@@ -14,10 +14,10 @@ e":"Ranged"},{"k":6,"id":"AbCdEfGhIjKlMnOpQr06","name":"Orrin"}],"bosses":[{
 2,"name":"Matron Vexa'ri","zoneId":991}],"priorities":[{"id":"pr-blade","ite
 m":"Blade of the Fixture","itemId":900001,"encounter":"Grimtooth the Test Bo
 ss","npcId":990001,"zoneId":991,"note":"Tanks first; then DPS, see \u007cnot
-es\u007c in Discord","lines":[{"k":1,"awarded":true},{"k":2},{"text":"any wa
-rlock who didn't get the cloak"},{"k":1}]},{"id":"pr-cloak","item":"Cloak of
- Many Commas, Semicolons; and 100% Percent","itemId":900002,"encounter":"Mat
-ron Vexa'ri","npcId":990002,"zoneId":991,"lines":[{"name":"Garrick Vole","aw
-arded":true},{"text":"Paladins after the raid lead decides","done":true},{"k
-":4}]},{"id":"pr-typed","item":"Item Typed by Hand","encounter":"Trash","lin
-es":[{"name":"Garrick Vole"}]}]}:b4a179a5
+es\u007c in Discord","lines":[{"k":1,"awarded":true,"awardedAt":"2026-12-02"
+},{"k":2},{"text":"any warlock who didn't get the cloak"},{"k":1}]},{"id":"p
+r-cloak","item":"Cloak of Many Commas, Semicolons; and 100% Percent","itemId
+":900002,"encounter":"Matron Vexa'ri","npcId":990002,"zoneId":991,"lines":[{
+"name":"Garrick Vole","awarded":true},{"text":"Paladins after the raid lead 
+decides","done":true},{"k":4}]},{"id":"pr-typed","item":"Item Typed by Hand"
+,"encounter":"Trash","lines":[{"name":"Garrick Vole"}]}]}:423442bb

@@ -119,6 +119,11 @@ describe('encodeNight', () => {
     assert.throws(() => encodeNight({ ...empty, zones: [{ zoneId: 991, name: 'x', kind: 'raid' }] } as unknown as NightModel), /zones\[0\]: unknown fields kind/)
   })
 
+  it("writes a received line's date (draft 8) after its awarded mark, on a character line and a name line", () => {
+    const night = { ...empty, roster: [{ k: 1, id: 'p1', name: 'Tess' }], priorities: [{ id: 'pr1', item: 'Test Item', lines: [{ awardedAt: '2026-11-28', k: 1, awarded: true }, { awardedAt: '2025-12-03', awarded: true, name: 'Garrick Vole' }, { k: 1 }] }] } as NightModel
+    assert.ok(payloadOf(encodeNight(night)).endsWith('"lines":[{"k":1,"awarded":true,"awardedAt":"2026-11-28"},{"name":"Garrick Vole","awarded":true,"awardedAt":"2025-12-03"},{"k":1}]}]}'))
+  })
+
   it('refuses a field the spec does not have', () => {
     assert.throws(() => encodeNight({ ...empty, extra: 1 } as unknown as NightModel), /unknown fields extra/)
     assert.throws(() => encodeNight({ ...empty, roster: [{ k: 1, id: 'p1', name: 'Tess', mainId: 'p2' }] } as unknown as NightModel), /roster\[0\]: unknown fields mainId/)

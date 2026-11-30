@@ -34,7 +34,7 @@ PLAYER = ["k", "id", "name", "surname", "class", "role", "main", "locked"]
 BOSS = ["npcId", "name", "zoneId"]
 ZONE = ["zoneId", "name"]
 PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
-LINE = ["k", "name", "text", "awarded", "done"]
+LINE = ["k", "name", "text", "awarded", "awardedAt", "done"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
 AWARD = ["id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
          "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status"]
@@ -288,6 +288,20 @@ def optional(value, test):
     return value is None or test(value)
 
 
+DAYS_IN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def is_calendar_date(value):
+    """YYYY-MM-DD that is a day on the calendar (draft 8: a received line's date), February 29 only in a leap year."""
+    if not (isinstance(value, str) and DATE.fullmatch(value)):
+        return False
+    year, month, day = int(value[:4]), int(value[5:7]), int(value[8:])
+    if not 1 <= month <= 12:
+        return False
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    return 1 <= day <= (29 if month == 2 and leap else DAYS_IN[month - 1])
+
+
 def is_true(value):
     return value is None or value is True
 
@@ -381,6 +395,15 @@ def check_night(m):
             seen.add(pid)
         if not ok:
             errors.append(pid if first else f"priority:{index + 1}")
+            continue
+        # A received line's date (draft 8) only dates its line: a wrong one (not a day on the calendar, or on a line that is not
+        # awarded) is left out with the row error "<id>/line:<n>", and the line and its priority stay.
+        for n, line in enumerate(p["lines"], 1):
+            if line.get("awardedAt") is None:
+                continue
+            if "text" in line or line.get("awarded") is not True or not is_calendar_date(line["awardedAt"]):
+                errors.append(f"{pid}/line:{n}")
+                del line["awardedAt"]
     return errors
 
 
@@ -1109,6 +1132,27 @@ def night_content_cases():
         ("line-note-500", [put(["priorities", 2, "lines", 2, "text"], long(500))], []),
         ("line-note-blank", [put(["priorities", 2, "lines", 2, "text"], "  ")], ["pr-cloak"]),
         ("line-note-and-name", [put(["priorities", 2, "lines", 2, "name"], "Garrick Vole")], ["pr-cloak"]),
+        # A received line's date (draft 8): a wrong one is left out of its line with a row error; the priority stays.
+        ("line-awardedat-on-a-name-line", [put(["priorities", 2, "lines", 1, "awardedAt"], "2025-12-03")], []),
+        ("line-awardedat-leap-day", [put(["priorities", 1, "lines", 1, "awardedAt"], "2024-02-29")], []),
+        ("line-awardedat-missing", [drop(["priorities", 1, "lines", 1, "awardedAt"])], []),
+        ("line-awardedat-not-a-leap-year", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-02-29")], ["pr-blade/line:1"]),
+        ("line-awardedat-century-not-leap", [put(["priorities", 1, "lines", 1, "awardedAt"], "1900-02-29")], ["pr-blade/line:1"]),
+        ("line-awardedat-day-31", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-11-31")], ["pr-blade/line:1"]),
+        ("line-awardedat-month-13", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-13-01")], ["pr-blade/line:1"]),
+        ("line-awardedat-day-zero", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-12-00")], ["pr-blade/line:1"]),
+        ("line-awardedat-short", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-12-2")], ["pr-blade/line:1"]),
+        ("line-awardedat-other-form", [put(["priorities", 1, "lines", 1, "awardedAt"], "12/02/2026")], ["pr-blade/line:1"]),
+        ("line-awardedat-with-time", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-12-02T20:00")], ["pr-blade/line:1"]),
+        ("line-awardedat-number", [put(["priorities", 1, "lines", 1, "awardedAt"], 20261202)], ["pr-blade/line:1"]),
+        ("line-awardedat-object", [put(["priorities", 1, "lines", 1, "awardedAt"], {"date": "2026-12-02"})], ["pr-blade/line:1"]),
+        ("line-awardedat-open-line", [put(["priorities", 1, "lines", 2, "awardedAt"], "2026-11-28")], ["pr-blade/line:2"]),
+        ("line-awardedat-open-note", [put(["priorities", 1, "lines", 3, "awardedAt"], "2026-11-28")], ["pr-blade/line:3"]),
+        ("line-awardedat-done-note", [put(["priorities", 2, "lines", 2, "awardedAt"], "2026-11-28")], ["pr-cloak/line:2"]),
+        ("line-awardedat-two-wrong", [put(["priorities", 1, "lines", 1, "awardedAt"], "x"),
+                                      put(lines + ["awardedAt"], "2026-11-28")], ["pr-blade/line:1", "pr-typed/line:1"]),
+        ("line-awardedat-on-a-skipped-priority", [put(["priorities", 1, "lines", 1, "awardedAt"], "x"),
+                                                  put(["priorities", 1, "lines", 2, "k"], 99)], ["pr-blade"]),
         # Several at once.
         ("several-rows-wrong", [put(["raid", "date"], "soon"), put(["roster", 3, "name"], ""), put(["bosses", 2, "npcId"], 0),
                                 put(["priorities", 3, "item"], "")], ["boss:2", "pr-typed", "raid", "roster:3"]),
@@ -1374,6 +1418,7 @@ def synthetic_night(items, roster_size=60, lines_per_item=8, known=20, seed=1):
         boss = bosses[i % len(bosses)]
         lines = [{"k": rng.randint(1, roster_size)} for _ in range(lines_per_item)]
         lines[0]["awarded"] = True
+        lines[0]["awardedAt"] = "2026-12-02"  # (draft 8: the date of the award)
         if i % 5 == 0:
             lines.append({"text": "any caster who did not get the cloak"})
         priority = {"id": fid(), "item": f"Generated Item of the Night {i}", "itemId": 200000 + i,

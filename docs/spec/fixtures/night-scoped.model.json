@@ -122,7 +122,8 @@
         },
         {
           "k": 1,
-          "awarded": true
+          "awarded": true,
+          "awardedAt": "2026-12-02"
         },
         {
           "text": "any warlock who didn't get the cloak"

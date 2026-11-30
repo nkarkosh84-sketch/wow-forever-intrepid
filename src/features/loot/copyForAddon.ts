@@ -28,10 +28,13 @@
 // 13. Zone names (draft 7, ADDON-004): one entry per zoneId of a priority or boss in the string that the drop tables (`tables`) name, with the
 //     table's name trimmed and cut to RAID_ZONE_NAME_MAX code points (as a raid keeps a zone's name; counted in code points, so a cut never splits
 //     a character), A to Z by name. A zone the tables do not name, or name blank or with a NUL, gets no entry: the addon then calls it "Zone <id>".
+// 14. Received dates (draft 8, ADDON-004): a line marked awarded carries `awardedAt`, the date of the award it stands on (listingProgress's
+//     receipt for that line: the raid's date, as the award keeps it), only when that is a day on the calendar written YYYY-MM-DD. Otherwise the
+//     line is still awarded, with no date: the addon then shows RECEIVED without one.
 
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
-import { phaseNoOf } from '../../shared/game/phases.ts'
+import { isCalendarDate, phaseNoOf } from '../../shared/game/phases.ts'
 import { RAID_ZONE_NAME_MAX } from '../../shared/game/zoneList.ts'
 import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightPlayer, type NightPriority, type NightRaid, type NightZone } from './nightString.ts'
 
@@ -84,6 +87,11 @@ const isBlank = (text: string) => text.replace(/^ +| +$/g, '') === ''
 const present = (text: string | undefined) => (text === undefined || isBlank(text) ? undefined : text)
 const gameId = (value: number | undefined) => (isGameId(value) ? value : undefined)
 const revision = (value: number | undefined) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined)
+/** The date a received line carries (choice 14): its award's, when it is a day on the calendar; else none. */
+const receivedOn = (award: Award | undefined): { awardedAt?: string } => {
+  const at: unknown = award?.awardedAt
+  return typeof at === 'string' && isCalendarDate(at) ? { awardedAt: at } : {}
+}
 
 /** A new id for a night string: `n-` and twelve random letters and digits. */
 export function newNightId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
@@ -152,6 +160,7 @@ export function buildNight(input: NightInput): NightResult {
     const progress = listingProgress(priority, awards, lookup, who)
     const lines = readLines(priority).flatMap((line, index): NightLine[] => {
       const awarded = progress.received[index] ? true : undefined
+      const dated = awarded ? receivedOn(progress.receipts[index]) : {}
       if (line.kind === 'note') {
         if (isBlank(line.text)) return []
         tooLong(line.text, NIGHT_LIMITS.lineText, `${label}'s note "${line.text}"`)
@@ -159,9 +168,9 @@ export function buildNight(input: NightInput): NightResult {
       }
       const key = who.lineKey(line)
       const k = key?.startsWith('id:') ? kOf.get(key.slice(3)) : undefined
-      if (k !== undefined) return [{ k, awarded }]
+      if (k !== undefined) return [{ k, awarded, ...dated }]
       required(line.name, NIGHT_LIMITS.fullName, `${label}'s line "${line.name}"`)
-      return [{ name: line.name, awarded }]
+      return [{ name: line.name, awarded, ...dated }]
     })
     if (lines.length > NIGHT_LIMITS.lines) warnings.push(`${label} has more than ${NIGHT_LIMITS.lines} lines; the addon will skip it.`)
     return {

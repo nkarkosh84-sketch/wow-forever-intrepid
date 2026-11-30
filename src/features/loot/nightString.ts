@@ -13,7 +13,8 @@ export type NightPlayer = { k: number; id: string; name: string; surname?: strin
 export type NightBoss = { npcId: number; name: string; zoneId?: number }
 /** A zone's name (draft 7), for the addon's zone headings: 1 to 80 characters. */
 export type NightZone = { zoneId: number; name: string }
-export type NightLine = { k: number; awarded?: true } | { name: string; awarded?: true } | { text: string; done?: true }
+/** A line (section 5.1). `awardedAt` (draft 8): the date of the award an awarded line stands on, YYYY-MM-DD, when it is a day on the calendar. */
+export type NightLine = { k: number; awarded?: true; awardedAt?: string } | { name: string; awarded?: true; awardedAt?: string } | { text: string; done?: true }
 export type NightPriority = { id: string; rev?: number; item: string; itemId?: number; encounter?: string; npcId?: number; zoneId?: number; note?: string; lines: NightLine[] }
 export type NightModel = {
   schema: 1
@@ -39,7 +40,7 @@ const PLAYER = ['k', 'id', 'name', 'surname', 'class', 'role', 'main', 'locked']
 const BOSS = ['npcId', 'name', 'zoneId']
 const ZONE = ['zoneId', 'name']
 const PRIORITY = ['id', 'rev', 'item', 'itemId', 'encounter', 'npcId', 'zoneId', 'note', 'lines']
-const LINE = ['k', 'name', 'text', 'awarded', 'done']
+const LINE = ['k', 'name', 'text', 'awarded', 'awardedAt', 'done']
 
 type Plain = { [key: string]: unknown }
 
