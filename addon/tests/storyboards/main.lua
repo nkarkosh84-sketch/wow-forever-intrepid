@@ -69,7 +69,13 @@ return function(story)
   story.snap("History: the loot master's own awards and the ones they saw, with Export")
 
   game.fire(main.parts.tabs[3].button, "OnClick", "LeftButton")
-  story.snap("Priorities: the guild's loot priorities in the addon, read only; the player's own line on a lighter ground")
+  for _, entry in ipairs(main.parts.priorities.itemRows) do -- (the Blade picked: Glass Spire's item is the first on screen)
+    if game.visible(entry.label) and game.state(entry.label).text == "Blade of the Fixture" then
+      game.fire(entry.frame, "OnClick", "LeftButton")
+    end
+  end
+  story.snap("Priorities: the guild's loot priorities in the addon, read only; the Blade picked, the player's own line on a lighter "
+    .. "ground")
 
   main.parts.priorities.mine:SetChecked(true)
   game.fire(main.parts.priorities.mine, "OnClick", "LeftButton")

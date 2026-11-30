@@ -19,7 +19,8 @@
 --     { zone = prefs.zone, mine = prefs.mine, hide = prefs.hide, collapsed = cs.saved, during = cs.during, openAll = scope ~= "" })
 --   view.zones   the dropdown: { { title = "All zones" }, { id = 991, key = "991", title = "Hollow Test Barrow", count }, ...,
 --                { id = "none", key = "none", title = "No zone", count } }: All zones first (no id), the zones A to Z by name
---                ("Zone 991" when the copy names none), No zone last and only when a priority has no zone
+--                (the copy's, else the zone part of its encounters, else "Zone 991": see Zones below), No zone last and only when
+--                a priority has no zone
 --   view.zone    the zone shown: the one asked for, or nil (All zones) when the night has no such zone
 --   view.rows    in order: headings { kind = "zone" or "boss", key, title, count (items shown under it), closed, level } and items
 --                (the fields of an item below, with kind = "item" and level); a closed heading hides what is under it
@@ -153,7 +154,11 @@ end
 --
 -- A priority's zone is its zoneId; when it has none, the zoneId of the night's boss with the same npcId; else the zone of the
 -- night's bosses named as its encounter (the whole text, or the boss after the Raid Desk's dot), when all of them are in one zone;
--- else no zone (PriorityView.NO_ZONE). A zone's name comes from the copy (the night's `zones`, spec draft 7), else "Zone <id>".
+-- else no zone (PriorityView.NO_ZONE). A zone's name comes from the copy (the night's `zones`, spec draft 7), which always wins;
+-- else from the zone part of its priorities' encounters ("<zone> . <boss>", as the Raid Desk writes them): the one most of the
+-- priorities in that zone say (compared as key() compares; on a tie the first A to Z that way), shown as the first of them in
+-- the night wrote it. Every priority of the night counts, whatever the checkboxes or the zone picked, so a name never changes
+-- with them. Else "Zone <id>". The dropdown and the list take the names from one call with the same resolver.
 
 local function zoneResolver(night)
   local byNpc, byName = {}, {}
@@ -184,10 +189,33 @@ local function zoneResolver(night)
   end
 end
 
-local function zoneNames(night)
+-- The names of the night's zones by zoneId (a zone with none is not in it). zoneOf: zoneResolver(night).
+local function zoneNames(night, zoneOf)
   local names = {}
   for _, z in ipairs(type(night.zones) == "table" and night.zones or {}) do
     if type(z) == "table" and isGameId(z.zoneId) and not blank(z.name) and names[z.zoneId] == nil then names[z.zoneId] = z.name end
+  end
+  -- the zones the copy does not name: what their priorities' encounters say, { [zone] = { [key] = { n, text } } }
+  local said = {}
+  for _, priority in ipairs(type(night.priorities) == "table" and night.priorities or {}) do
+    if type(priority) == "table" then
+      local zone = zoneOf(priority)
+      local zonePart = splitEncounter(priority.encounter)
+      local k = key(zonePart)
+      if zone ~= PriorityView.NO_ZONE and names[zone] == nil and k ~= "" then
+        local parts = said[zone] or {}
+        said[zone] = parts
+        parts[k] = parts[k] or { n = 0, text = zonePart }
+        parts[k].n = parts[k].n + 1
+      end
+    end
+  end
+  for zone, parts in pairs(said) do
+    local bestKey, best
+    for k, part in pairs(parts) do
+      if best == nil or part.n > best.n or (part.n == best.n and k < bestKey) then bestKey, best = k, part end
+    end
+    names[zone] = best.text
   end
   return names
 end
@@ -231,7 +259,8 @@ end
 
 function PriorityView.zones(night)
   if type(night) ~= "table" then return dropdown({}, nil, {}) end
-  return dropdown(night, zoneResolver(night), zoneNames(night))
+  local zoneOf = zoneResolver(night)
+  return dropdown(night, zoneOf, zoneNames(night, zoneOf))
 end
 
 local function chosen(zones, zone)
@@ -361,7 +390,8 @@ end
 -- The list --------------------------------------------------------------------------------------------------------------------
 
 -- A boss heading's title: the encounter, without the zone's name in front when the Raid Desk wrote "<zone> . <boss>" and that is
--- the name of the zone it is under (so the heading does not say the zone twice); Other when there is no encounter.
+-- the name of the zone it is under, from the copy or from the encounters (so the heading does not say the zone twice); the whole
+-- encounter under No zone or under a zone of another name; Other when there is no encounter.
 local function bossTitle(priority, zoneName)
   if blank(priority.encounter) then return PriorityView.OTHER end
   local zonePart, boss = splitEncounter(priority.encounter)
@@ -411,7 +441,8 @@ function PriorityView.rows(night, options, state)
   }
   if type(night) ~= "table" then return view end
   local ctx = context(night, options)
-  local zoneOf, names, rankOf = zoneResolver(night), zoneNames(night), bossRanks(night)
+  local zoneOf, rankOf = zoneResolver(night), bossRanks(night)
+  local names = zoneNames(night, zoneOf)
   view.zones = dropdown(night, zoneOf, names)
   view.zone = chosen(view.zones, state.zone)
   local closed

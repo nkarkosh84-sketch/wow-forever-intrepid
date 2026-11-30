@@ -311,10 +311,11 @@ function Sample.council(rank)
   return { rank = rank or "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore", "Garrick Vole" } }
 end
 
--- The Priorities tab on invented data: a night as the addon keeps it (game/Exchange's db.night), in two named zones, one zone the
--- copy does not name ("Zone 993") and no zone; every kind of list (received, finished notes, an open note only, nobody listed,
--- everyone received, typed by hand without an item id). Sample.ITEM_ICONS are pictures for its invented item ids (a stand-in
--- C_Item.GetItemIconByID gives them in the storyboards).
+-- The Priorities tab on invented data: a night as the addon keeps it (game/Exchange's db.night), in two zones the copy names, one
+-- it does not name but its encounter does ("Glass Spire . Shard Lord": the zone Glass Spire, the boss Shard Lord), one nothing
+-- names ("Zone 994": its encounter is the boss alone) and no zone; every kind of list (received, finished notes, an open note only,
+-- nobody listed, everyone received, typed by hand without an item id). Sample.ITEM_ICONS are pictures for its invented item ids
+-- (a stand-in C_Item.GetItemIconByID gives them in the storyboards).
 local DOT = " \194\183 " -- the Raid Desk writes an encounter as "<zone> . <boss>"
 Sample.ITEM_ICONS = {
   [900101] = "Interface\\Icons\\INV_Sword_27", [900102] = "Interface\\Icons\\INV_Misc_Cape_18",
@@ -323,6 +324,7 @@ Sample.ITEM_ICONS = {
   [900107] = "Interface\\Icons\\INV_Helmet_08", [900108] = "Interface\\Icons\\INV_Jewelry_Ring_14",
   [900109] = "Interface\\Icons\\INV_Belt_13", [900110] = "Interface\\Icons\\INV_Bracer_07",
   [900111] = "Interface\\Icons\\INV_Misc_Gem_01", [900112] = "Interface\\Icons\\INV_Belt_03",
+  [900113] = "Interface\\Icons\\INV_Misc_Idol_02",
 }
 
 function Sample.prioritiesNight()
@@ -364,6 +366,7 @@ function Sample.prioritiesNight()
       priority("pr-girdle", "Girdle of the Other Wing", 900109, 992, at(halls, "Warden of the Other Wing"), { { text = "Open roll" } }),
       priority("pr-bracers", "Bracers of Wet Ink", 900110, 992, at(halls, "Warden of the Other Wing"), { { name = "Mirelle Dunmore" } }),
       priority("pr-shard", "Shard of the Glass Spire", 900111, 993, at("Glass Spire", "Shard Lord"), { { k = 19 }, { k = 20 } }),
+      priority("pr-idol", "Idol of the Nameless Vault", 900113, 994, "Keeper of the Vault", { { k = 13 }, { k = 15 } }),
       priority("pr-belt", "Belt of the Long Corridor", 900112, nil, "Trash", { { k = 19 }, { k = 20 } }),
       priority("pr-pattern", "Pattern: Sample Robe", nil, nil, "", { { text = "the guild's tailor" } }),
     },

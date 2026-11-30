@@ -72,12 +72,15 @@ return function(story)
   end
 
   local _, game, parts = open()
-  story.snap("All zones: a heading for each zone and its bosses, with the count of items shown; each item with its icon, the "
-    .. "player's own in green; the first item picked, its note and its lines on the right")
+  press(game, row(game, parts, "Blade of the Fixture").frame)
+  story.snap("All zones: a heading for each zone and its bosses, with the count of items shown (Glass Spire, which the copy does "
+    .. "not name, named by its boss's title, and its boss without the zone again); each item with its icon, the player's own in "
+    .. "green; the Blade picked, its note and its lines on the right")
 
   press(game, parts.zone.button)
-  story.snap("The zone dropdown: All zones, the zones A to Z with their counts (Zone 993 has no name in the copy), No zone last")
-  press(game, parts.zone.lines[2].frame)
+  story.snap("The zone dropdown: All zones, the zones A to Z with their counts (Glass Spire named by its boss's title, Zone 994 by "
+    .. "nothing), No zone last")
+  press(game, parts.zone.lines[3].frame)
   press(game, row(game, parts, "GRIMTOOTH THE TEST BOSS  3").frame)
   story.snap("One zone, Hollow Test Barrow, with Grimtooth closed (+): its items are hidden, its count stays; the item picked "
     .. "stays on the right")
@@ -106,14 +109,14 @@ return function(story)
 
   parts.items.scrollTo(10000)
   press(game, row(game, parts, "Pattern: Sample Robe").frame)
-  story.snap("The bottom of All zones: Zone 993 (a zone the copy does not name) and No zone; Pattern: Sample Robe, typed by hand "
-    .. "without an item id, has the question mark and a tooltip with its name only")
+  story.snap("The bottom of All zones: Zone 994 (a zone neither the copy nor its boss's title names) and No zone; Pattern: Sample "
+    .. "Robe, typed by hand without an item id, has the question mark and a tooltip with its name only")
 
   -- the same night, roomy
   local _, roomyGame, roomyParts = open({ density = "roomy" })
   press(roomyGame, row(roomyGame, roomyParts, "Cloak of the Mock").frame)
   story.snap("The same tab roomy, the Cloak picked")
-  pickZone(roomyGame, roomyParts, 3)
+  pickZone(roomyGame, roomyParts, 4)
   press(roomyGame, row(roomyGame, roomyParts, "MORDREK THE LATE  3").frame)
   story.snap("Roomy, one zone (Sunken Fixture Halls) with Mordrek the Late closed")
 

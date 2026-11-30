@@ -1701,3 +1701,33 @@ test("on the whole addon a night a build before 0.0.44 imported shows the zone n
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+test("on the whole addon a night copied without zone names heads each zone with its bosses' zone part, and each boss without it", function()
+  -- (the loot owner's game check of 0.0.44: a Raid Desk before spec draft 7 writes no `zones`, and its encounters as
+  -- "<zone> . <boss>"; the tab said "Zone <id>" with "<ZONE> . <BOSS>" under it)
+  local night = prioritiesNight()
+  night.zones = nil
+  for _, priority in ipairs(night.priorities) do
+    local zone = priority.zoneId == 991 and "Hollow Test Barrow" or "Sunken Fixture Halls"
+    priority.encounter = zone .. " \194\183 " .. priority.encounter
+  end
+  local game = loadWithMain({ prepare = function(g) g.env.IntrepidManagerDB = { night = night } end })
+  game.say("")
+  game.fire(tabButton(game, "Priorities"), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Hollow Test Barrow  2") ~= nil)
+  is_true(onScreen(game, "GRIMTOOTH THE TEST BOSS  2") ~= nil)
+  is_true(onScreen(game, "Sunken Fixture Halls  1") ~= nil)
+  is_true(onScreen(game, "MORDREK THE LATE  1") ~= nil)
+  eq(onScreen(game, "Zone 991  2"), nil)
+  eq(onScreen(game, "HOLLOW TEST BARROW \194\183 GRIMTOOTH THE TEST BOSS  2"), nil)
+  -- the dropdown says the same names, and a pick shows the boss alone
+  game.fire(buttonWith(game, "Zone: All zones"), "OnClick", "LeftButton")
+  eq(onScreen(game, "Zone 992"), nil)
+  local _, line = onScreen(game, "Sunken Fixture Halls")
+  game.fire(line, "OnClick", "LeftButton")
+  is_true(buttonWith(game, "Zone: Sunken Fixture Halls") ~= nil)
+  is_true(onScreen(game, "MORDREK THE LATE  1") ~= nil)
+  eq(game.env.IntrepidManagerDB.night.zones, nil) -- (the names are the tab's; the night is kept as it came)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)

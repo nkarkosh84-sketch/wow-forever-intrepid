@@ -610,11 +610,11 @@ end)
 
 -------------------------------------------------------------------------------------------------------------
 -- The Priorities tab (ADDON-004 as proposed, the loot owner's decisions of 2026-11-30), on ui/Sample's night through the real
--- core/PriorityView: two named zones, a zone the copy does not name (Zone 993) and no zone; the player is Mirelle Dunmore.
+-- core/PriorityView: two zones the copy names, one only its encounter names (Glass Spire), one nothing names (Zone 994) and no zone;
+-- the player is Mirelle Dunmore.
 -------------------------------------------------------------------------------------------------------------
 
 local QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
-local DOT = "\194\183"
 
 -- What the list shows, top to bottom: a heading as its marker and its text ("- GRIMTOOTH THE TEST BOSS  3"), an item as its name.
 local function listed(scene)
@@ -662,14 +662,16 @@ local function prioritiesOpen(options)
 end
 
 local ALL = {
+  "- Glass Spire  1",
+  "- SHARD LORD  1", "Shard of the Glass Spire",
   "- Hollow Test Barrow  5",
   "- GRIMTOOTH THE TEST BOSS  3", "Blade of the Fixture", "Cloak of the Mock", "Gauntlets of Waiting",
   "- MATRON VEXA'RI  2", "Shawl of Finished Business", "Wand of Nobody Yet",
   "- Sunken Fixture Halls  5",
   "- MORDREK THE LATE  3", "Boots of the Hollow", "Helm of Specimens", "Ring of Placeholders",
   "- WARDEN OF THE OTHER WING  2", "Bracers of Wet Ink", "Girdle of the Other Wing",
-  "- Zone 993  1",
-  "- GLASS SPIRE " .. DOT .. " SHARD LORD  1", "Shard of the Glass Spire",
+  "- Zone 994  1",
+  "- KEEPER OF THE VAULT  1", "Idol of the Nameless Vault",
   "- No zone  2",
   "- TRASH  1", "Belt of the Long Corridor",
   "- OTHER  1", "Pattern: Sample Robe",
@@ -677,7 +679,7 @@ local ALL = {
 
 test("Priorities: All zones heads each zone and its bosses with the items shown under them, then the items with their icons", function()
   local scene, parts = prioritiesOpen({ sample = true })
-  eq(text(scene, parts.headline), "Copied 2 hours ago: 13 priorities.")
+  eq(text(scene, parts.headline), "Copied 2 hours ago: 14 priorities.")
   deep_eq(listed(scene), ALL)
   -- a zone and a boss heading look different: the zone in the title font on the line color, the boss in gold on the track color
   local zone, boss = rowWith(scene, "Hollow Test Barrow  5"), rowWith(scene, "GRIMTOOTH THE TEST BOSS  3")
@@ -696,8 +698,17 @@ test("Priorities: All zones heads each zone and its bosses with the items shown 
   deep_eq(rgb(color(scene, cloak.label)), rgb(scene.kit.colors.text))
   -- the icon lines up with the name of the boss above it
   eq(scene.game.state(blade.icon).points[1].x, scene.game.state(boss.bossTitle).points[1].x)
-  -- the first item is picked: on the right its icon, its name, its council note and its lines
+  -- the first item on screen is picked: on the right its icon, its name and its lines (Glass Spire's, with no council note)
+  local shard = rowWith(scene, "Shard of the Glass Spire")
+  is_true(visible(scene, shard.picked))
+  eq(text(scene, parts.title), "Shard of the Glass Spire")
+  eq(scene.game.state(parts.titleIcon).texture, "Interface\\Icons\\INV_Misc_Gem_01")
+  eq(text(scene, parts.note), "")
+  deep_eq(texts(scene, parts.lineRows, "name"), { "Marek Oakhart", "Nessa Pennyfold" })
+  -- a click on an item shows it on the right: its icon, its name, its council note and its lines
+  press(scene, blade.frame)
   is_true(visible(scene, blade.picked))
+  eq(visible(scene, shard.picked), false)
   eq(text(scene, parts.title), "Blade of the Fixture")
   eq(scene.game.state(parts.titleIcon).texture, "Interface\\Icons\\INV_Sword_27")
   eq(text(scene, parts.note), "Tanks first; then DPS. Re-check the order after the second kill.")
@@ -724,12 +735,19 @@ test("Priorities: the zone dropdown lists All zones, the zones A to Z, Zone <id>
   eq(text(scene, drop.button), "Zone: All zones")
   press(scene, drop.button)
   is_true(visible(scene, drop.popup))
-  deep_eq(texts(scene, drop.lines, "text"), { "All zones", "Hollow Test Barrow", "Sunken Fixture Halls", "Zone 993", "No zone" })
-  deep_eq(texts(scene, drop.lines, "count"), { "13", "5", "5", "1", "2" })
+  deep_eq(texts(scene, drop.lines, "text"), { "All zones", "Glass Spire", "Hollow Test Barrow", "Sunken Fixture Halls", "Zone 994",
+    "No zone" })
+  deep_eq(texts(scene, drop.lines, "count"), { "14", "1", "5", "5", "1", "2" })
   is_true(visible(scene, drop.lines[1].selected))
   eq(visible(scene, drop.lines[2].selected), false)
+  -- a zone named by its encounter: the button says its name, its boss heading the boss alone
+  press(scene, drop.lines[2].frame)
+  eq(text(scene, drop.button), "Zone: Glass Spire")
+  eq(scene.settings.priorities.zone, 993)
+  deep_eq(listed(scene), { "- SHARD LORD  1", "Shard of the Glass Spire" })
+  press(scene, drop.button)
   -- one zone: its boss headings, then their items; the first of them is picked
-  press(scene, drop.lines[3].frame)
+  press(scene, drop.lines[4].frame)
   eq(visible(scene, drop.popup), false)
   eq(text(scene, drop.button), "Zone: Sunken Fixture Halls")
   eq(scene.settings.priorities.zone, 992)
@@ -739,8 +757,8 @@ test("Priorities: the zone dropdown lists All zones, the zones A to Z, Zone <id>
   -- (a boss heading starts at the left edge with one zone, one step in with All zones)
   eq(scene.game.state(rowWith(scene, "MORDREK THE LATE  3").marker).points[1].x, scene.kit.m.gap)
   press(scene, drop.button)
-  is_true(visible(scene, drop.lines[3].selected))
-  press(scene, drop.lines[5].frame)
+  is_true(visible(scene, drop.lines[4].selected))
+  press(scene, drop.lines[6].frame)
   eq(scene.settings.priorities.zone, "none")
   deep_eq(listed(scene), { "- TRASH  1", "Belt of the Long Corridor", "- OTHER  1", "Pattern: Sample Robe" })
   -- the button again closes the list without a pick
@@ -761,10 +779,11 @@ end)
 
 test("Priorities: a click on a heading closes it and another opens it; the closed headings are kept in settings.priorities", function()
   local scene, parts = prioritiesOpen({ sample = true })
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
   press(scene, rowWith(scene, "GRIMTOOTH THE TEST BOSS  3").frame)
   deep_eq(scene.settings.priorities.collapsed, { "b:991|grimtooth the test boss" })
   local after = listed(scene)
-  deep_eq({ after[1], after[2], after[3] }, { "- Hollow Test Barrow  5", "+ GRIMTOOTH THE TEST BOSS  3", "- MATRON VEXA'RI  2" })
+  deep_eq({ after[4], after[5], after[6] }, { "- Hollow Test Barrow  5", "+ GRIMTOOTH THE TEST BOSS  3", "- MATRON VEXA'RI  2" })
   eq(rowWith(scene, "Blade of the Fixture"), nil)
   -- the item picked stays on the right while its boss is closed
   eq(text(scene, parts.title), "Blade of the Fixture")
@@ -778,7 +797,7 @@ test("Priorities: a click on a heading closes it and another opens it; the close
   is_true(rowWith(scene, "Blade of the Fixture") ~= nil)
   -- with one zone, a boss closes the same way
   press(scene, parts.zone.button)
-  press(scene, parts.zone.lines[2].frame)
+  press(scene, parts.zone.lines[3].frame)
   press(scene, rowWith(scene, "MATRON VEXA'RI  2").frame)
   deep_eq(listed(scene), { "- GRIMTOOTH THE TEST BOSS  3", "Blade of the Fixture", "Cloak of the Mock", "Gauntlets of Waiting",
     "+ MATRON VEXA'RI  2" })
@@ -791,10 +810,10 @@ test("Priorities: Collapse all closes every boss shown and Expand all opens ever
   is_true(enabled(scene, parts.collapse))
   eq(enabled(scene, parts.expand), false)
   press(scene, parts.collapse)
-  deep_eq(listed(scene), { "- Hollow Test Barrow  5", "+ GRIMTOOTH THE TEST BOSS  3", "+ MATRON VEXA'RI  2",
-    "- Sunken Fixture Halls  5", "+ MORDREK THE LATE  3", "+ WARDEN OF THE OTHER WING  2",
-    "- Zone 993  1", "+ GLASS SPIRE " .. DOT .. " SHARD LORD  1", "- No zone  2", "+ TRASH  1", "+ OTHER  1" })
-  eq(#scene.settings.priorities.collapsed, 7)
+  deep_eq(listed(scene), { "- Glass Spire  1", "+ SHARD LORD  1", "- Hollow Test Barrow  5", "+ GRIMTOOTH THE TEST BOSS  3",
+    "+ MATRON VEXA'RI  2", "- Sunken Fixture Halls  5", "+ MORDREK THE LATE  3", "+ WARDEN OF THE OTHER WING  2",
+    "- Zone 994  1", "+ KEEPER OF THE VAULT  1", "- No zone  2", "+ TRASH  1", "+ OTHER  1" })
+  eq(#scene.settings.priorities.collapsed, 8)
   eq(enabled(scene, parts.collapse), false)
   is_true(enabled(scene, parts.expand))
   -- Expand all opens a closed zone too
@@ -805,7 +824,7 @@ test("Priorities: Collapse all closes every boss shown and Expand all opens ever
   eq(enabled(scene, parts.expand), false)
   -- with one zone they act on its bosses only
   press(scene, parts.zone.button)
-  press(scene, parts.zone.lines[2].frame)
+  press(scene, parts.zone.lines[3].frame)
   press(scene, parts.collapse)
   deep_eq(scene.settings.priorities.collapsed, { "b:991|grimtooth the test boss", "b:991|matron vexa'ri" })
   deep_eq(scene.errors, {})
@@ -856,7 +875,7 @@ test("Priorities: Hide completed & unassigned hides a list nobody is on and a co
   press(scene, parts.hide)
   eq(scene.settings.priorities.hide, true)
   local shown = listed(scene)
-  deep_eq({ shown[1], shown[2], shown[3], shown[4], shown[5], shown[6] }, { "- Hollow Test Barrow  3",
+  deep_eq({ shown[4], shown[5], shown[6], shown[7], shown[8], shown[9] }, { "- Hollow Test Barrow  3",
     "- GRIMTOOTH THE TEST BOSS  3", "Blade of the Fixture", "Cloak of the Mock", "Gauntlets of Waiting", "- Sunken Fixture Halls  5" })
   eq(rowWith(scene, "Shawl of Finished Business"), nil) -- every line received
   eq(rowWith(scene, "Wand of Nobody Yet"), nil) -- nobody listed
@@ -906,10 +925,10 @@ test("Priorities: hovering an item shows the game's tooltip beside the list and 
   scene.tips = {}
   scene.game.fire(rowWith(scene, "GRIMTOOTH THE TEST BOSS  3").frame, "OnEnter")
   deep_eq(scene.tips, {})
-  -- the item on the right: the same tooltip, under its name
+  -- the item on the right (the first on screen, Glass Spire's): the same tooltip, under its name
   scene.game.fire(parts.titleHit, "OnEnter")
   deep_eq(scene.tips, { { "owner", parts.titleHit, "ANCHOR_NONE" }, { "point", "TOPLEFT", parts.titleHit, "BOTTOMLEFT" },
-    { "link", "item:900101" }, { "show" } })
+    { "link", "item:900111" }, { "show" } })
   scene.game.fire(parts.titleHit, "OnLeave")
   deep_eq(scene.tips[#scene.tips], { "hide" })
   press(scene, pattern.frame)
@@ -932,6 +951,10 @@ test("Priorities: a repaint the player did not start keeps the tooltip on what i
   local Sample = scene.ns.UI.Sample
   local withoutBlade = Sample.prioritiesNight()
   table.remove(withoutBlade.priorities, 1)
+  local withoutShard = Sample.prioritiesNight()
+  for index, priority in ipairs(withoutShard.priorities) do
+    if priority.id == "pr-shard" then table.remove(withoutShard.priorities, index) break end
+  end
   -- the pointer on the gauntlets; a copy without the blade puts the Matron's heading on that line: the tooltip goes
   local line = rowWith(scene, "Gauntlets of Waiting")
   scene.game.fire(line.frame, "OnEnter")
@@ -961,14 +984,14 @@ test("Priorities: a repaint the player did not start keeps the tooltip on what i
   -- the pointer on the item on the right: the item that comes there shows its tooltip
   sample.night = nil
   scene.main.repaint()
-  eq(text(scene, parts.title), "Blade of the Fixture")
+  eq(text(scene, parts.title), "Shard of the Glass Spire")
   scene.game.fire(parts.titleHit, "OnEnter")
-  sample.night = withoutBlade
+  sample.night = withoutShard
   scene.tips = {}
   scene.main.repaint()
-  eq(text(scene, parts.title), "Cloak of the Mock")
+  eq(text(scene, parts.title), "Blade of the Fixture")
   deep_eq(scene.tips, { { "owner", parts.titleHit, "ANCHOR_NONE" }, { "point", "TOPLEFT", parts.titleHit, "BOTTOMLEFT" },
-    { "link", "item:900102" }, { "show" } })
+    { "link", "item:900101" }, { "show" } })
   sample.night = false
   scene.tips = {}
   scene.main.repaint()
@@ -989,13 +1012,13 @@ test("Priorities: a repaint the player did not start keeps the tooltip on what i
   press(scene, parts.zone.button)
   is_true(visible(scene, parts.zone.popup))
   local more = Sample.prioritiesNight()
-  more.priorities[#more.priorities + 1] = { id = "pr-orb", item = "Orb of the New Wing", itemId = 900113, zoneId = 994,
+  more.priorities[#more.priorities + 1] = { id = "pr-orb", item = "Orb of the New Wing", itemId = 900114, zoneId = 995,
     encounter = "Keeper of the New Wing", lines = { { k = 3 } } }
   sample.night = more
   scene.main.repaint()
   is_true(visible(scene, parts.zone.popup))
-  deep_eq(texts(scene, parts.zone.lines, "text"), { "All zones", "Hollow Test Barrow", "Sunken Fixture Halls", "Zone 993", "Zone 994",
-    "No zone" })
+  deep_eq(texts(scene, parts.zone.lines, "text"), { "All zones", "Glass Spire", "Hollow Test Barrow", "Sunken Fixture Halls", "Zone 994",
+    "Zone 995", "No zone" })
   -- a change the player makes closes it
   press(scene, rowWith(scene, "GRIMTOOTH THE TEST BOSS  3").frame)
   eq(visible(scene, parts.zone.popup), false)
@@ -1012,7 +1035,7 @@ test("Priorities: an icon the game does not have yet is the question mark until 
   eq(scene.game.state(rowWith(scene, "Blade of the Fixture").icon).texture, "Interface\\Icons\\INV_Sword_27")
   is_true(scene.game.state(parts.events).events.GET_ITEM_INFO_RECEIVED == true)
   local asked = #scene.asked
-  eq(asked, 11) -- (every item with an id but the blade, once)
+  eq(asked, 12) -- (every item with an id but the blade, once)
   -- painted again: not asked again
   press(scene, parts.expand)
   scene.main.select("history")
@@ -1022,8 +1045,8 @@ test("Priorities: an icon the game does not have yet is the question mark until 
   icons[900102] = "Interface\\Icons\\INV_Misc_Cape_18"
   scene.game.send("GET_ITEM_INFO_RECEIVED", 900102, true)
   eq(scene.game.state(cloak.icon).texture, "Interface\\Icons\\INV_Misc_Cape_18")
-  is_true(scene.game.state(parts.events).events.GET_ITEM_INFO_RECEIVED == true) -- (ten more to come)
-  for id = 900103, 900112 do
+  is_true(scene.game.state(parts.events).events.GET_ITEM_INFO_RECEIVED == true) -- (eleven more to come)
+  for id = 900103, 900113 do
     icons[id] = "Interface\\Icons\\INV_Misc_Gem_01"
     scene.game.send("GET_ITEM_INFO_RECEIVED", id, true)
   end
@@ -1047,6 +1070,7 @@ test("Priorities: a raider's window has the tab with the same lists, read only; 
   eq(scene.main.current(), "priorities")
   deep_eq(scene.main.shownTabs(), { "history", "priorities", "group", "settings" })
   deep_eq(listed(scene), ALL)
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
   eq(text(scene, parts.title), "Blade of the Fixture")
   eq(text(scene, parts.note), "")
   is_true(visible(scene, parts.zone.button) and visible(scene, parts.collapse) and visible(scene, parts.hide))
@@ -1057,7 +1081,7 @@ test("Priorities: a /reload brings back the zone, the closed headings and both b
   local first = prioritiesOpen({ sample = true })
   local parts = first.parts.priorities
   press(first, parts.zone.button)
-  press(first, parts.zone.lines[2].frame)
+  press(first, parts.zone.lines[3].frame)
   press(first, rowWith(first, "GRIMTOOTH THE TEST BOSS  3").frame)
   parts.hide:SetChecked(true)
   press(first, parts.hide)
@@ -1094,13 +1118,13 @@ test("Priorities: with no item picked, the right side shows the first item on sc
   eq(text(scene, parts.title), "Bracers of Wet Ink")
   is_true(visible(scene, rowWith(scene, "Bracers of Wet Ink").picked))
   -- All zones with the first zone closed: the first item of the next zone
-  local zone = prioritiesOpen({ sample = true, settings = { priorities = { collapsed = { "z:991" } } } })
-  eq(text(zone, zone.parts.priorities.title), "Boots of the Hollow")
+  local zone = prioritiesOpen({ sample = true, settings = { priorities = { collapsed = { "z:993" } } } })
+  eq(text(zone, zone.parts.priorities.title), "Blade of the Fixture")
   -- a zone picked where the item on the right is not, its first boss closed: the first item on screen there
   local picked = prioritiesOpen({ sample = true, settings = { priorities = { collapsed = { "b:992|mordrek the late" } } } })
-  eq(text(picked, picked.parts.priorities.title), "Blade of the Fixture")
+  eq(text(picked, picked.parts.priorities.title), "Shard of the Glass Spire")
   press(picked, picked.parts.priorities.zone.button)
-  press(picked, picked.parts.priorities.zone.lines[3].frame)
+  press(picked, picked.parts.priorities.zone.lines[4].frame)
   eq(text(picked, picked.parts.priorities.title), "Bracers of Wet Ink")
   -- every heading shown closed: the first item of the list, as before
   local closed = prioritiesOpen({ sample = true,
@@ -1162,9 +1186,9 @@ test("Priorities: compact and roomy, the top row and the lists hold together in 
     local night
     local scene, parts = prioritiesOpen({ density = density, sample = { night = (function()
       night = setup().ns.UI.Sample.prioritiesNight()
-      night.zones[#night.zones + 1] = { zoneId = 994, name = "The Very Long Name of a Zone Somebody Typed Into the Raid Desk" }
+      night.zones[#night.zones + 1] = { zoneId = 995, name = "The Very Long Name of a Zone Somebody Typed Into the Raid Desk" }
       night.priorities[#night.priorities + 1] = { id = "pr-long", item = "A Very Long Item Name That Goes On and On Past the Edge",
-        itemId = 900101, zoneId = 994, encounter = "An Encounter With a Very Long Name Indeed, Longer Than the List",
+        itemId = 900101, zoneId = 995, encounter = "An Encounter With a Very Long Name Indeed, Longer Than the List",
         lines = { { text = "a note that is long enough to be cut at the end of its line in the list on the right side" } } }
       return night
     end)() } })
