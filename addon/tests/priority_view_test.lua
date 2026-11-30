@@ -1,5 +1,6 @@
--- The Priorities tab's model (IntrepidManager/core/PriorityView.lua): the night the addon has, grouped by encounter, with the
--- council notes for whoever may see them, and who sees the tab. The night is the shared fixture night-small. Invented names only.
+-- The Priorities tab's model (IntrepidManager/core/PriorityView.lua): the night the addon has, under its zones and encounters, with
+-- the council notes for whoever may see them, and who sees the tab. The nights are the shared fixture night-small and invented
+-- ones. Invented names only.
 local ns = load_core({}, "Crc32", "Json", "Envelope", "Names", "Ids", "Check", "Night", "PriorityView")
 local Night, PriorityView = ns.Night, ns.PriorityView
 
@@ -10,10 +11,19 @@ local function night()
   return (Night.merge(nil, result, AT))
 end
 
-local function titles(view)
+-- The headings of the list, in order ("zone:Zone 991", "boss:Matron Vexa'ri"), and an item of the list by its id.
+local function headings(view)
   local out = {}
-  for index, group in ipairs(view.groups) do out[index] = group.title end
+  for _, row in ipairs(view.rows) do
+    if row.kind ~= "item" then out[#out + 1] = row.kind .. ":" .. row.title end
+  end
   return out
+end
+
+local function itemOf(view, id)
+  for _, item in ipairs(view.items) do
+    if item.id == id then return item end
+  end
 end
 
 test("access: everyone sees the priorities and notes by default; the two other settings narrow it by guild rank", function()
@@ -27,23 +37,23 @@ test("access: everyone sees the priorities and notes by default; the two other s
   deep_eq(PriorityView.access(false, "typo"), { see = false, notes = false })
 end)
 
-test("the items are grouped by encounter, in the order of the night's bosses, with no encounter last", function()
-  local view = PriorityView.build(night(), { notes = true })
-  deep_eq(titles(view), { "Grimtooth the Test Boss", "Matron Vexa'ri", "Trash" })
+test("the items are under their encounter, in the order of the night's bosses, with no encounter last", function()
+  local view = PriorityView.rows(night(), { notes = true })
+  deep_eq(headings(view), { "zone:Zone 991", "boss:Grimtooth the Test Boss", "boss:Matron Vexa'ri", "zone:No zone", "boss:Trash" })
   eq(view.count, 3)
-  eq(view.groups[1].items[1].item, "Blade of the Fixture")
+  eq(view.items[1].item, "Blade of the Fixture")
 end)
 
 test("each line: its place, the full name and class of a roster character, a name only, a note; awarded and done marks", function()
-  local view = PriorityView.build(night(), { notes = true })
-  local blade = view.groups[1].items[1]
+  local view = PriorityView.rows(night(), { notes = true })
+  local blade = itemOf(view, "pr-blade")
   eq(blade.note, "Tanks first; then DPS, see |notes| in Discord")
   deep_eq(blade.lines[1], { n = 1, kind = "player", text = "Jorren Ashvale", class = "Warrior", awarded = true })
   deep_eq(blade.lines[2], { n = 2, kind = "player", text = "Mirelle Dunmore", class = "Priest" })
   deep_eq(blade.lines[3], { n = 3, kind = "note", text = "any warlock who didn't get the cloak" })
   eq(blade.awarded, 1)
   eq(blade.next, 2) -- Jorren received; Mirelle is next
-  local cloak = view.groups[2].items[1]
+  local cloak = itemOf(view, "pr-cloak")
   deep_eq(cloak.lines[1], { n = 1, kind = "name", text = "Garrick Vole", awarded = true })
   deep_eq(cloak.lines[2], { n = 2, kind = "note", text = "Paladins after the raid lead decides", done = true })
   deep_eq(cloak.lines[3], { n = 3, kind = "player", text = "Zo\195\171 \195\134rinwald", class = "Mage" })
@@ -51,43 +61,43 @@ test("each line: its place, the full name and class of a roster character, a nam
 end)
 
 test("without notes, no item carries its council note", function()
-  local view = PriorityView.build(night(), { notes = false })
-  for _, group in ipairs(view.groups) do
-    for _, item in ipairs(group.items) do eq(item.note, nil) end
-  end
+  local view = PriorityView.rows(night(), { notes = false })
+  eq(#view.items, 3)
+  for _, item in ipairs(view.items) do eq(item.note, nil) end
 end)
 
 test("the player's own lines are marked, and an item counts as theirs only while a line of theirs is not awarded", function()
-  local view = PriorityView.build(night(), { notes = true, me = "mirelle  DUNMORE" })
-  local blade = view.groups[1].items[1]
+  local view = PriorityView.rows(night(), { notes = true, me = "mirelle  DUNMORE" })
+  local blade = itemOf(view, "pr-blade")
   eq(blade.lines[2].me, true)
   eq(blade.mine, true)
   eq(view.mine, 1)
   -- Jorren's first line is awarded, the second is not: the blade is still his
-  local jorren = PriorityView.build(night(), { me = "Jorren Ashvale" })
-  eq(jorren.groups[1].items[1].mine, true)
+  local jorren = PriorityView.rows(night(), { me = "Jorren Ashvale" })
+  eq(itemOf(jorren, "pr-blade").mine, true)
   -- Garrick Vole's line on the cloak is awarded; on the item typed by hand it is not
-  local garrick = PriorityView.build(night(), { me = "Garrick Vole" })
-  eq(garrick.groups[2].items[1].mine, false)
-  eq(garrick.groups[3].items[1].mine, true)
+  local garrick = PriorityView.rows(night(), { me = "Garrick Vole" })
+  eq(itemOf(garrick, "pr-cloak").mine, false)
+  eq(itemOf(garrick, "pr-typed").mine, true)
   eq(garrick.mine, 1)
 end)
 
-test("items are A to Z within an encounter; encounters no boss names come after the bosses, A to Z", function()
+test("items are A to Z within an encounter; encounters no boss names come after the bosses, A to Z, and Other last", function()
   local n = night()
   n.priorities[#n.priorities + 1] = { id = "pr-a", item = "Amulet", encounter = "Grimtooth the Test Boss", lines = {} }
   n.priorities[#n.priorities + 1] = { id = "pr-z", item = "Zweihander", encounter = "Zealot Room", lines = {} }
   n.priorities[#n.priorities + 1] = { id = "pr-b", item = "Bracers", encounter = "Armory", lines = {} }
   n.priorities[#n.priorities + 1] = { id = "pr-e", item = "Earring", encounter = "", lines = {} }
-  local view = PriorityView.build(n, {})
-  deep_eq(titles(view), { "Grimtooth the Test Boss", "Matron Vexa'ri", "Armory", "Trash", "Zealot Room", "Other" })
-  eq(view.groups[1].items[1].item, "Amulet")
-  eq(view.groups[1].items[2].item, "Blade of the Fixture")
+  local view = PriorityView.rows(n, {})
+  deep_eq(headings(view), { "zone:Zone 991", "boss:Grimtooth the Test Boss", "boss:Matron Vexa'ri", "zone:No zone", "boss:Armory",
+    "boss:Trash", "boss:Zealot Room", "boss:Other" })
+  eq(view.items[1].item, "Amulet")
+  eq(view.items[2].item, "Blade of the Fixture")
 end)
 
-test("no night, or an odd one, gives no groups and never raises", function()
-  deep_eq(PriorityView.build(nil, {}).groups, {})
-  deep_eq(PriorityView.build({ priorities = { "x", { id = "p", item = "Odd", lines = { { k = 99 } } } } }, {}).groups[1].items[1].lines[1].text, "?")
+test("no night, or an odd one, gives no rows and never raises", function()
+  deep_eq(PriorityView.rows(nil, {}).rows, {})
+  eq(PriorityView.rows({ priorities = { "x", { id = "p", item = "Odd", lines = { { k = 99 } } } } }, {}).items[1].lines[1].text, "?")
 end)
 
 test("the headline: when the newest copy was made and how many priorities, or that there are none", function()

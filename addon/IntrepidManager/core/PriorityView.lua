@@ -34,9 +34,6 @@
 --            lines = { { n, kind ("player", "name" or "note"), text, class, awarded, done, me }, ... } }
 --     Every line has its place, notes too, as the Raid Desk numbers them; `awarded` is the Raid Desk's RECEIVED. Every text comes
 --     from the Raid Desk: the window cuts it and doubles each "|" (kit.fitAround).
---
--- PriorityView.build(night, options) is the list as 0.0.43 showed it ({ groups = { { title, items } }, count, mine }), kept for
--- that window and its tests until the new one replaces it.
 
 local _, ns = ...
 
@@ -99,24 +96,6 @@ local function splitEncounter(encounter)
   return trim(string.sub(encounter, 1, at - 1)), trim(string.sub(encounter, at + #MIDDOT))
 end
 
--- The groups in the order of the night's bosses (the Raid Desk's drop tables), then the encounters no boss names, A to Z, and last
--- the priorities with no encounter.
-local function groupOrder(night)
-  local byNpc, byName = {}, {}
-  for index, boss in ipairs(night.bosses or {}) do
-    if type(boss) == "table" then
-      if boss.npcId ~= nil and byNpc[boss.npcId] == nil then byNpc[boss.npcId] = index end
-      if type(boss.name) == "string" and byName[lower(boss.name)] == nil then byName[lower(boss.name)] = index end
-    end
-  end
-  return function(priority)
-    local a = priority.npcId ~= nil and byNpc[priority.npcId] or nil
-    local b = byName[lower(priority.encounter)]
-    if a and b then return math.min(a, b) end
-    return a or b
-  end
-end
-
 -- What the list needs of the night once: the roster by k, and the player's name as it is compared.
 local function context(night, options)
   local normalize = ns.Names and ns.Names.normalize or function(name) return name end
@@ -159,44 +138,6 @@ end
 local function byItemName(a, b)
   if lower(a.item) ~= lower(b.item) then return lower(a.item) < lower(b.item) end
   return tostring(a.id) < tostring(b.id)
-end
-
-function PriorityView.build(night, options)
-  options = options or {}
-  local view = { groups = {}, count = 0, mine = 0 }
-  if type(night) ~= "table" then return view end
-  local ctx = context(night, options)
-  local rankOf = groupOrder(night)
-  local groups, byTitle = {}, {}
-  for _, priority in ipairs(night.priorities or {}) do
-    if type(priority) == "table" then
-      local item = itemOf(priority, ctx)
-      local title = blank(priority.encounter) and PriorityView.OTHER or priority.encounter
-      local group = byTitle[title]
-      if not group then
-        group = { title = title, items = {}, rank = rankOf(priority), none = blank(priority.encounter) }
-        byTitle[title] = group
-        groups[#groups + 1] = group
-      elseif group.rank == nil then
-        group.rank = rankOf(priority)
-      end
-      group.items[#group.items + 1] = item
-      view.count = view.count + 1
-      if item.mine then view.mine = view.mine + 1 end
-    end
-  end
-  table.sort(groups, function(a, b)
-    if a.none ~= b.none then return not a.none end
-    if (a.rank ~= nil) ~= (b.rank ~= nil) then return a.rank ~= nil end
-    if a.rank and b.rank and a.rank ~= b.rank then return a.rank < b.rank end
-    return lower(a.title) < lower(b.title)
-  end)
-  for _, group in ipairs(groups) do
-    table.sort(group.items, byItemName)
-    group.rank, group.none = nil, nil
-  end
-  view.groups = groups
-  return view
 end
 
 -- The line above the lists: when the newest copy was made and how many priorities the addon has.
