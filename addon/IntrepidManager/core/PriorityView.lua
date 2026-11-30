@@ -55,7 +55,9 @@ PriorityView.COLLAPSED_MAX = 300 -- closed headings kept in the saved variables,
 PriorityView.MINE = "mine" -- the collapse scope while Only mine is on
 
 local MIDDOT = "\194\183" -- the Raid Desk writes an encounter as "<zone> \194\183 <boss>"
-local KEY_MAX = 400
+-- The longest key kept, in bytes: "b:", a zoneId, "|" and an encounter of up to 120 characters of up to 4 bytes each (the Raid Desk
+-- keeps 400 of its UTF-16 units; Lua counts bytes).
+local KEY_MAX = 600
 
 -- What a player sees: the tab (see) and the council notes (notes). officer: their guild rank is Officer Alt or higher.
 -- audience: one of PriorityView.AUDIENCES (default PriorityView.AUDIENCE); an unknown one shows the least.
@@ -347,7 +349,7 @@ end
 function PriorityView.zoneKey(zone) return "z:" .. tostring(zone) end
 function PriorityView.bossKey(zone, boss) return "b:" .. tostring(zone) .. "|" .. key(boss) end
 
--- The saved list, made valid: keys only (text from "z:" or "b:", at most 400 characters), each once (where it first is), the
+-- The saved list, made valid: keys only (text from "z:" or "b:", at most KEY_MAX bytes), each once (where it first is), the
 -- newest COLLAPSED_MAX.
 function PriorityView.readCollapsed(value)
   local keys, seen = {}, {}

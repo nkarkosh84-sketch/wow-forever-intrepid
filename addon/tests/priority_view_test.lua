@@ -503,8 +503,12 @@ test("the saved list of closed headings: newest last, opened ones taken out, at 
   eq(next[1], "z:2")
   eq(next[300], "z:301")
   -- reading a saved list: only keys, each once where it first is, the newest 300
-  local saved = { "z:991", 5, "x:991", "z:991", "b:992|warden", string.rep("z", 401), true }
+  local saved = { "z:991", 5, "x:991", "z:991", "b:992|warden", "z:" .. string.rep("z", 599), true }
   deep_eq(PriorityView.readCollapsed(saved), { "z:991", "b:992|warden" })
+  -- the key of the longest encounter the spec allows (120 characters of 4 bytes) is kept
+  local longest = PriorityView.bossKey(99999999, string.rep("\240\159\144\137", 120))
+  is_true(#longest > 480)
+  deep_eq(PriorityView.readCollapsed({ longest }), { longest })
   deep_eq(PriorityView.readCollapsed("z:991"), {})
   deep_eq(PriorityView.readCollapsed(nil), {})
   local long = {}
