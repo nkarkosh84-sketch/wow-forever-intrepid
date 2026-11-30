@@ -314,9 +314,11 @@ end
 -- The Priorities tab on invented data: a night as the addon keeps it (game/Exchange's db.night), in two zones the copy names, one
 -- it does not name but its encounter does ("Glass Spire . Shard Lord": the zone Glass Spire, the boss Shard Lord), one nothing
 -- names ("Zone 994": its encounter is the boss alone) and no zone; every kind of list (received, finished notes, an open note only,
--- nobody listed, everyone received, typed by hand without an item id). Sample.ITEM_ICONS are pictures for its invented item ids
--- (a stand-in C_Item.GetItemIconByID gives them in the storyboards).
+-- nobody listed, everyone received, typed by hand without an item id). Received lines carry the date the copy gives them (spec
+-- draft 8), this year's and last year's, except Garrick Vole's on the Cloak (an award without one): seen in Sample.YEAR, 2026.
+-- Sample.ITEM_ICONS are pictures for its invented item ids (a stand-in C_Item.GetItemIconByID gives them in the storyboards).
 local DOT = " \194\183 " -- the Raid Desk writes an encounter as "<zone> . <boss>"
+Sample.YEAR = 2026 -- the year the sample is seen in (the storyboards' clock)
 Sample.ITEM_ICONS = {
   [900101] = "Interface\\Icons\\INV_Sword_27", [900102] = "Interface\\Icons\\INV_Misc_Cape_18",
   [900103] = "Interface\\Icons\\INV_Gauntlets_04", [900104] = "Interface\\Icons\\INV_Misc_Cape_02",
@@ -349,18 +351,20 @@ function Sample.prioritiesNight()
     },
     priorities = {
       priority("pr-blade", "Blade of the Fixture", 900101, 991, at(barrow, "Grimtooth the Test Boss"),
-        { { k = 1, awarded = true }, { k = 2 }, { k = 3 }, { text = "any warlock who didn't get the cloak" }, { k = 1 } },
+        { { k = 1, awarded = true, awardedAt = "2026-11-28" }, { k = 2 }, { k = 3 }, { text = "any warlock who didn't get the cloak" },
+          { k = 1 } },
         "Tanks first; then DPS. Re-check the order after the second kill."),
       priority("pr-cloak", "Cloak of the Mock", 900102, 991, at(barrow, "Grimtooth the Test Boss"),
         { { name = "Garrick Vole", awarded = true }, { k = 5 }, { k = 7 }, { k = 9 } }),
       priority("pr-gauntlets", "Gauntlets of Waiting", 900103, 991, at(barrow, "Grimtooth the Test Boss"),
         { { k = 4 }, { k = 6 }, { k = 8 }, { k = 10 }, { k = 12 }, { k = 14 } }),
       priority("pr-shawl", "Shawl of Finished Business", 900104, 991, at(barrow, "Matron Vexa'ri"),
-        { { k = 6, awarded = true }, { k = 11, awarded = true } }),
+        { { k = 6, awarded = true, awardedAt = "2026-12-02" },
+          { name = "Aldebrand Featherstonehaugh-Quillingsworth", awarded = true, awardedAt = "2025-11-28" } }),
       priority("pr-wand", "Wand of Nobody Yet", 900105, 991, at(barrow, "Matron Vexa'ri"), {}),
       priority("pr-boots", "Boots of the Hollow", 900106, 992, at(halls, "Mordrek the Late"), { { k = 11 }, { k = 13 } }),
       priority("pr-helm", "Helm of Specimens", 900107, 992, at(halls, "Mordrek the Late"),
-        { { k = 2, awarded = true }, { k = 15 }, { k = 16 } }, "Healers' tier piece; then by attendance."),
+        { { k = 2, awarded = true, awardedAt = "2026-12-09" }, { k = 15 }, { k = 16 } }, "Healers' tier piece; then by attendance."),
       priority("pr-ring", "Ring of Placeholders", 900108, 992, at(halls, "Mordrek the Late"),
         { { k = 17 }, { text = "Paladins after the raid lead decides", done = true }, { k = 18 } }),
       priority("pr-girdle", "Girdle of the Other Wing", 900109, 992, at(halls, "Warden of the Other Wing"), { { text = "Open roll" } }),
@@ -374,7 +378,7 @@ function Sample.prioritiesNight()
 end
 
 -- The Priorities tab's model for the window's choices (`state`, as core/PriorityView.rows takes them), as the addon gives it to
--- Mirelle Dunmore. options: night (another night; false for none), me, notes (default true).
+-- Mirelle Dunmore. options: night (another night; false for none), me, notes (default true), year (today's; default Sample.YEAR).
 function Sample.priorities(state, options)
   options = options or {}
   local night = options.night
@@ -383,6 +387,7 @@ function Sample.priorities(state, options)
   local count = night and #night.priorities or 0
   return {
     headline = count > 0 and ("Copied 2 hours ago: " .. count .. (count == 1 and " priority." or " priorities.")) or View.EMPTY,
-    view = View.rows(night or nil, { notes = options.notes ~= false, me = options.me or "Mirelle Dunmore" }, state),
+    view = View.rows(night or nil, { notes = options.notes ~= false, me = options.me or "Mirelle Dunmore",
+      year = options.year or Sample.YEAR }, state),
   }
 end

@@ -712,21 +712,76 @@ test("Priorities: All zones heads each zone and its bosses with the items shown 
   eq(text(scene, parts.title), "Blade of the Fixture")
   eq(scene.game.state(parts.titleIcon).texture, "Interface\\Icons\\INV_Sword_27")
   eq(text(scene, parts.note), "Tanks first; then DPS. Re-check the order after the second kill.")
-  deep_eq(texts(scene, parts.lineRows, "name"), { "Jorren Ashvale (received)", "Mirelle Dunmore", "Tobin Ashvale",
+  deep_eq(texts(scene, parts.lineRows, "name"), { "Jorren Ashvale", "Mirelle Dunmore", "Tobin Ashvale",
     "any warlock who didn't get the cloak", "Jorren Ashvale" })
+  deep_eq(texts(scene, parts.lineRows, "tag"), { "RECEIVED Nov 28", "NEXT UP", "", "", "" })
   local gold = scene.kit.colors.gold
-  deep_eq(rgb(color(scene, parts.lineRows[2].number)), rgb(gold)) -- (the next one, as the Raid Desk's NEXT UP)
+  deep_eq(rgb(color(scene, parts.lineRows[2].number)), rgb(gold)) -- (the next one, as its NEXT UP)
   local selected = scene.kit.colors.selected
   deep_eq(scene.game.state(parts.lineRows[2].ground).color, { selected[1], selected[2], selected[3], 1 }) -- (the player's own)
   -- a click on another item shows it on the right; the list stays as it is
   press(scene, cloak.frame)
   eq(text(scene, parts.title), "Cloak of the Mock")
   eq(text(scene, parts.note), "")
-  deep_eq(texts(scene, parts.lineRows, "name"), { "Garrick Vole (received)", "Orrin Vale", "Lysa Thorne", "Corin Eastwick" })
+  deep_eq(texts(scene, parts.lineRows, "name"), { "Garrick Vole", "Orrin Vale", "Lysa Thorne", "Corin Eastwick" })
+  deep_eq(texts(scene, parts.lineRows, "tag"), { "RECEIVED", "NEXT UP", "", "" }) -- (an award the copy gives no date)
   is_true(visible(scene, cloak.picked))
   eq(visible(scene, blade.picked), false)
   deep_eq(listed(scene), ALL)
   deep_eq(scene.errors, {})
+end)
+
+-- The line rows on the right, each as "<n> <name> | <tag>", and whether a tag is gold (next) or muted.
+local function lineTags(scene, parts)
+  local out = {}
+  for _, entry in ipairs(parts.lineRows) do
+    if visible(scene, entry.frame) then
+      out[#out + 1] = text(scene, entry.number) .. " " .. text(scene, entry.name) .. " | " .. text(scene, entry.tag)
+    end
+  end
+  return out
+end
+
+test("Priorities: each line's tag at its right end, as the Raid Desk labels it; the next one gold, received and done muted", function()
+  local scene, parts = prioritiesOpen({ sample = true })
+  local gold, muted = rgb(scene.kit.colors.gold), rgb(scene.kit.colors.muted)
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
+  deep_eq(lineTags(scene, parts), { "1 Jorren Ashvale | RECEIVED Nov 28", "2 Mirelle Dunmore | NEXT UP", "3 Tobin Ashvale | ",
+    "4 any warlock who didn't get the cloak | ", "5 Jorren Ashvale | " })
+  deep_eq(rgb(color(scene, parts.lineRows[1].tag)), muted)
+  deep_eq(rgb(color(scene, parts.lineRows[2].tag)), gold)
+  eq(visible(scene, parts.lineRows[3].tag), false)
+  -- the first line next: TOP PICK, its number gold too
+  press(scene, rowWith(scene, "Gauntlets of Waiting").frame)
+  eq(lineTags(scene, parts)[1], "1 Garrick Vole | TOP PICK")
+  deep_eq(rgb(color(scene, parts.lineRows[1].tag)), gold)
+  deep_eq(rgb(color(scene, parts.lineRows[1].number)), gold)
+  -- a finished note: DONE, muted; the first line, still open, TOP PICK
+  press(scene, rowWith(scene, "Ring of Placeholders").frame)
+  deep_eq(lineTags(scene, parts), { "1 Kell Mosswood | TOP PICK", "2 Paladins after the raid lead decides | DONE",
+    "3 Liora Northcott | " })
+  deep_eq(rgb(color(scene, parts.lineRows[2].tag)), muted)
+  -- an open note next, though it is the first line: NEXT UP
+  press(scene, rowWith(scene, "Girdle of the Other Wing").frame)
+  deep_eq(lineTags(scene, parts), { "1 Open roll | NEXT UP" })
+  deep_eq(rgb(color(scene, parts.lineRows[1].tag)), gold)
+  -- every line received: dates of this year without it, last year's with it; no tag gold
+  press(scene, rowWith(scene, "Shawl of Finished Business").frame)
+  local shawl = lineTags(scene, parts)
+  eq(shawl[1], "1 Zorn Quillby | RECEIVED Dec 2")
+  is_true(string.find(shawl[2], "^2 Aldebrand Featherstonehaugh") ~= nil)
+  is_true(string.find(shawl[2], " | RECEIVED Nov 28, 2025$") ~= nil)
+  deep_eq(rgb(color(scene, parts.lineRows[2].tag)), muted)
+  -- a line row painted again for another item takes its new tag, or none
+  press(scene, rowWith(scene, "Bracers of Wet Ink").frame)
+  deep_eq(lineTags(scene, parts), { "1 Mirelle Dunmore | TOP PICK" })
+  deep_eq(scene.errors, {})
+end)
+
+test("Priorities: a received date of another year than this one shows its year", function()
+  local scene, parts = prioritiesOpen({ sample = { year = 2027 } })
+  press(scene, rowWith(scene, "Blade of the Fixture").frame)
+  eq(lineTags(scene, parts)[1], "1 Jorren Ashvale | RECEIVED Nov 28, 2026")
 end)
 
 test("Priorities: the zone dropdown lists All zones, the zones A to Z, Zone <id> and No zone with their counts; a pick is saved", function()
@@ -1154,7 +1209,8 @@ test("Priorities: a \"|\" typed on the Raid Desk shows as typed in a zone, a bos
   deep_eq(listed(scene), { "- Barrow ||cffff0000Red  1", "- BOSS ||NOTES||  1", "Blade ||Hitem||h" })
   eq(text(scene, parts.title), "Blade ||Hitem||h")
   eq(text(scene, parts.note), "see ||notes||")
-  deep_eq(texts(scene, parts.lineRows, "name"), { "see ||notes|| in Discord", "Garrick ||cffff0000Vole (received)" })
+  deep_eq(texts(scene, parts.lineRows, "name"), { "see ||notes|| in Discord", "Garrick ||cffff0000Vole" })
+  deep_eq(texts(scene, parts.lineRows, "tag"), { "NEXT UP", "RECEIVED" })
   press(scene, parts.zone.button)
   deep_eq(texts(scene, parts.zone.lines, "text"), { "All zones", "Barrow ||cffff0000Red" })
   press(scene, parts.zone.lines[2].frame)
@@ -1190,6 +1246,9 @@ test("Priorities: compact and roomy, the top row and the lists hold together in 
       night.priorities[#night.priorities + 1] = { id = "pr-long", item = "A Very Long Item Name That Goes On and On Past the Edge",
         itemId = 900101, zoneId = 995, encounter = "An Encounter With a Very Long Name Indeed, Longer Than the List",
         lines = { { text = "a note that is long enough to be cut at the end of its line in the list on the right side" } } }
+      night.priorities[#night.priorities + 1] = { id = "pr-long-name", item = "Cord of the Longest Name", itemId = 900102, zoneId = 995,
+        encounter = "Keeper of Names", lines = { { name = "Bartholomew Featherstonehaugh-Quillingsworth of the Northern Marches and the Southern Reaches, Keeper of Long Names",
+          awarded = true, awardedAt = "2025-11-28" }, { k = 2 } } }
       return night
     end)() } })
     local function check(what)
@@ -1220,6 +1279,28 @@ test("Priorities: compact and roomy, the top row and the lists hold together in 
     press(scene, long.frame)
     is_true(string.find(text(scene, parts.title), "^A Very Long Item Name") ~= nil)
     check("a long name picked")
+    -- a long name with a tag of last year's date: the name is cut to the room the tag leaves, the tag is whole, nothing overlaps
+    -- (the Shawl's name fits beside it; the Cord's is cut)
+    parts.hide:SetChecked(false)
+    press(scene, parts.hide)
+    for _, item in ipairs({ "Shawl of Finished Business", "Cord of the Longest Name" }) do
+      press(scene, rowWith(scene, item).frame)
+      check(item .. " picked")
+      local layout = dofile("tests/support/layout.lua").new(scene.game)
+      local dated = item == "Cord of the Longest Name" and parts.lineRows[1] or parts.lineRows[2]
+      eq(text(scene, dated.tag), "RECEIVED Nov 28, 2025")
+      if item == "Cord of the Longest Name" then is_true(string.find(text(scene, dated.name), "...", 1, true) ~= nil) end
+      for _, entry in ipairs(parts.lineRows) do
+        if visible(scene, entry.frame) and visible(scene, entry.tag) then
+          local name, tag, row = layout.rect(entry.name), layout.rect(entry.tag), layout.rect(entry.frame)
+          if name.right > tag.left + 0.5 then error(density .. ": " .. text(scene, entry.name) .. " runs into its tag") end
+          if tag.right > row.right + 0.5 or name.left < row.left - 0.5 then error(density .. ": a line runs out of its row") end
+          -- the tag's text is as wide as its box at most (Intact checks that too), and the name's
+          is_true(layout.text(entry.tag).width <= tag.width + 0.5)
+          is_true(layout.text(entry.name).width <= name.width + 0.5)
+        end
+      end
+    end
     deep_eq(scene.errors, {})
   end
 end)

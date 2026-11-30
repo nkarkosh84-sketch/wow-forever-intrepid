@@ -157,9 +157,12 @@ local function prioritiesModel(state)
   -- a night a build before 0.0.44 imported kept no zone names: read them once from the copy's text it keeps
   pcall(ns.Night.zonesFromText, night)
   local okName, me = pcall(GetUnitName, "player", true)
+  -- (today's year in local time, as the loot history has it: a received date of another year shows its year)
+  local okToday, today = pcall(date, "*t")
+  local year = okToday and type(today) == "table" and today.year or nil
   return {
     headline = View.headline(night, GetServerTime()),
-    view = View.rows(night, { notes = access.notes, me = okName and me or nil }, state),
+    view = View.rows(night, { notes = access.notes, me = okName and me or nil, year = year }, state),
   }
 end
 

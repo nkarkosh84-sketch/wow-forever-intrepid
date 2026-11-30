@@ -345,7 +345,9 @@ function MainWindow.new(kit, callbacks, options)
   -- only, painted from core/PriorityView.rows. Top: the zone dropdown, Collapse all and Expand all, the two checkboxes and the
   -- headline. Left: a heading for each zone (with All zones) and each boss, each opening and closing with a click, and under them
   -- the items, each with its icon; hovering an item shows the game's tooltip of it. Right: the picked item (its icon and the same
-  -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground.
+  -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground, each
+  -- with its tag at the right end as the Raid Desk labels it (PriorityView.tag: RECEIVED with the date the copy gives, DONE in
+  -- the muted color; TOP PICK or NEXT UP in gold, with the next line's number).
   -- The zone, the closed headings and both checkboxes are kept in settings.priorities (PriorityView.prefs); while Only mine is on
   -- every heading starts open, and what is closed then lasts until it is turned off (PriorityView's collapse scope).
   local function buildPriorities(page, pageWidth, pageHeight)
@@ -373,7 +375,9 @@ function MainWindow.new(kit, callbacks, options)
     -- (kit.fit counts the text font's characters: a zone's name is in the bigger title font, a boss's in capitals)
     local zoneFit, bossFit = roomy and 0.75 or 0.83, 0.85
     local numberWidth = 26
-    local nameWidth = rightWidth - m.bar - 2 - numberWidth - gap * 3
+    local lineWidth = rightWidth - m.bar - 2
+    local nameWidth = lineWidth - numberWidth - gap * 3
+    local tagMax = math.floor(nameWidth / 2) -- (a tag never takes more than half the room of the name)
 
     -- The top: the zone dropdown, Collapse all, Expand all, the two checkboxes, and the headline at the right.
     local paint, paintRows, paintRight, items -- (below)
@@ -658,22 +662,36 @@ function MainWindow.new(kit, callbacks, options)
         local row, entry = item.lines[i], lineRows[i]
         if not entry then
           entry = { frame = CreateFrame("Frame", nil, lines.content) }
-          entry.frame:SetSize(rightWidth - m.bar - 2, m.row)
+          entry.frame:SetSize(lineWidth, m.row)
           entry.frame:SetPoint("TOPLEFT", 0, -(i - 1) * m.row)
           entry.ground = kit.fill(entry.frame, colors.panel)
           entry.number = kit.label(entry.frame, "", { width = numberWidth, justify = "RIGHT", color = colors.muted })
           entry.number:SetPoint("LEFT", 0, 0)
           entry.name = kit.label(entry.frame, "", { width = nameWidth })
           entry.name:SetPoint("LEFT", entry.number, "RIGHT", gap, 0)
+          entry.tag = kit.label(entry.frame, "", { width = tagMax, justify = "RIGHT" })
+          entry.tag:SetPoint("RIGHT", entry.frame, "RIGHT", -gap, 0)
           lineRows[i] = entry
         end
         entry.frame:Show()
         entry.number:SetText(tostring(row.n))
-        -- the next line in gold, as the Raid Desk's TOP PICK or NEXT UP
+        -- the next line's number in gold, as its tag
         setColor(entry.number, row.n == item.next and colors.gold or colors.muted)
-        local after = ""
-        if row.awarded then after = " (received)" elseif row.done then after = " (done)" end
-        entry.name:SetText(kit.fitAround("", row.text, after, nameWidth))
+        -- the tag at the right end, as wide as its text (measured at the widest a tag may be), and the name cut to the room left
+        local tagWidth = 0
+        if row.tag then
+          entry.tag:SetWidth(tagMax)
+          entry.tag:SetText(row.tag)
+          tagWidth = math.min(tagMax, labelWidth(entry.tag, row.tag))
+          entry.tag:SetWidth(tagWidth)
+          setColor(entry.tag, row.tagKind == "next" and colors.gold or colors.muted)
+        else
+          entry.tag:SetText("")
+        end
+        entry.tag:SetShown(row.tag ~= nil)
+        local width = row.tag and (nameWidth - tagWidth - gap) or nameWidth
+        entry.name:SetWidth(width)
+        entry.name:SetText(kit.fitAround("", row.text, "", width))
         local color = colors.text
         if row.kind == "note" or row.awarded or row.done then
           color = colors.muted

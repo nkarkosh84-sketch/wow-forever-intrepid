@@ -45,20 +45,96 @@ test("the items are under their encounter, in the order of the night's bosses, w
   eq(view.items[1].item, "Blade of the Fixture")
 end)
 
-test("each line: its place, the full name and class of a roster character, a name only, a note; awarded and done marks", function()
-  local view = PriorityView.rows(night(), { notes = true })
+test("each line: its place, the full name and class of a roster character, a name only, a note; marks, dates and tags", function()
+  local view = PriorityView.rows(night(), { notes = true, year = 2026 })
   local blade = itemOf(view, "pr-blade")
   eq(blade.note, "Tanks first; then DPS, see |notes| in Discord")
-  deep_eq(blade.lines[1], { n = 1, kind = "player", text = "Jorren Ashvale", class = "Warrior", awarded = true })
-  deep_eq(blade.lines[2], { n = 2, kind = "player", text = "Mirelle Dunmore", class = "Priest" })
+  deep_eq(blade.lines[1], { n = 1, kind = "player", text = "Jorren Ashvale", class = "Warrior", awarded = true,
+    awardedAt = "2026-12-02", tag = "RECEIVED Dec 2", tagKind = "received" })
+  deep_eq(blade.lines[2], { n = 2, kind = "player", text = "Mirelle Dunmore", class = "Priest", tag = "NEXT UP", tagKind = "next" })
   deep_eq(blade.lines[3], { n = 3, kind = "note", text = "any warlock who didn't get the cloak" })
   eq(blade.awarded, 1)
   eq(blade.next, 2) -- Jorren received; Mirelle is next
   local cloak = itemOf(view, "pr-cloak")
-  deep_eq(cloak.lines[1], { n = 1, kind = "name", text = "Garrick Vole", awarded = true })
-  deep_eq(cloak.lines[2], { n = 2, kind = "note", text = "Paladins after the raid lead decides", done = true })
-  deep_eq(cloak.lines[3], { n = 3, kind = "player", text = "Zo\195\171 \195\134rinwald", class = "Mage" })
+  -- (the fixture's copy gives Garrick's receipt no date)
+  deep_eq(cloak.lines[1], { n = 1, kind = "name", text = "Garrick Vole", awarded = true, tag = "RECEIVED", tagKind = "received" })
+  deep_eq(cloak.lines[2], { n = 2, kind = "note", text = "Paladins after the raid lead decides", done = true, tag = "DONE",
+    tagKind = "done" })
+  deep_eq(cloak.lines[3], { n = 3, kind = "player", text = "Zo\195\171 \195\134rinwald", class = "Mage", tag = "NEXT UP",
+    tagKind = "next" })
   eq(cloak.next, 3) -- Garrick received, the note is done
+  deep_eq(itemOf(view, "pr-typed").lines[1], { n = 1, kind = "name", text = "Garrick Vole", tag = "TOP PICK", tagKind = "next" })
+end)
+
+-- Received dates and tags (the loot owner's decisions 1a and 2a of 2026-11-30) ----------------------------------------------------
+
+-- The lines of one priority as PriorityView shows them: { tag or "-", ... }.
+local function tags(lines, year)
+  local view = PriorityView.rows({ roster = { { k = 1, id = "p1", name = "Jorren", surname = "Ashvale" },
+    { k = 2, id = "p2", name = "Mirelle", surname = "Dunmore" } }, priorities = { { id = "pr-x", item = "Test Item", lines = lines } } },
+    { year = year or 2026 })
+  local out = {}
+  for _, row in ipairs(view.items[1].lines) do out[#out + 1] = row.tag or "-" end
+  return out, view.items[1]
+end
+
+test("tags: the next open line is TOP PICK when it is the first line, NEXT UP after a received one, as on the Raid Desk", function()
+  deep_eq(tags({ { k = 1 }, { k = 2 } }), { "TOP PICK", "-" })
+  deep_eq(tags({ { k = 1, awarded = true, awardedAt = "2026-11-28" }, { k = 2 }, { k = 1 } }), { "RECEIVED Nov 28", "NEXT UP", "-" })
+  deep_eq(tags({ { name = "Garrick Vole", awarded = true }, { name = "Orrin Vale", awarded = true }, { k = 2 } }),
+    { "RECEIVED", "RECEIVED", "NEXT UP" })
+  -- the next line's tag is gold in the window: its kind says so
+  local _, item = tags({ { k = 1 }, { k = 2 } })
+  eq(item.lines[1].tagKind, "next")
+  eq(item.lines[2].tagKind, nil)
+end)
+
+test("tags: a note next is always NEXT UP, even first; a finished note is DONE; a note never shows RECEIVED", function()
+  deep_eq(tags({ { text = "Open roll" } }), { "NEXT UP" })
+  deep_eq(tags({ { text = "any warlock" }, { k = 1 } }), { "NEXT UP", "-" })
+  deep_eq(tags({ { text = "Paladins first", done = true }, { k = 1 } }), { "DONE", "NEXT UP" })
+  deep_eq(tags({ { k = 1, awarded = true }, { text = "then anyone" }, { k = 2 } }), { "RECEIVED", "NEXT UP", "-" })
+  -- (a note the night says is awarded, which no reader lets through, still shows no receipt)
+  is_true(string.find(tags({ { text = "odd", awarded = true, awardedAt = "2026-11-28" }, { k = 2 } })[1], "RECEIVED", 1, true) == nil)
+  -- every line received or finished: nothing is next
+  deep_eq(tags({ { k = 1, awarded = true }, { text = "done note", done = true } }), { "RECEIVED", "DONE" })
+end)
+
+test("tags: a received date shows its year only when it is not this year; without a year known, always", function()
+  deep_eq(tags({ { k = 1, awarded = true, awardedAt = "2025-11-28" } }, 2026), { "RECEIVED Nov 28, 2025" })
+  deep_eq(tags({ { k = 1, awarded = true, awardedAt = "2026-01-05" } }, 2026), { "RECEIVED Jan 5" })
+  deep_eq(tags({ { k = 1, awarded = true, awardedAt = "2026-01-05" } }, 2027), { "RECEIVED Jan 5, 2026" })
+  eq(PriorityView.receivedDate("2026-12-09", 2026), "Dec 9")
+  eq(PriorityView.receivedDate("2026-12-09", nil), "Dec 9, 2026")
+  eq(PriorityView.receivedDate("2024-02-29", 2024), "Feb 29")
+end)
+
+test("tags: a received line without a date, or with one that is not a day on the calendar, is RECEIVED with none", function()
+  for _, odd in ipairs({ "2026-02-30", "2026-13-01", "2026-11-31", "Nov 28", "2026-11-28 ", "", 20261128, true, {} }) do
+    local shown, item = tags({ { k = 1, awarded = true, awardedAt = odd } })
+    deep_eq(shown, { "RECEIVED" })
+    eq(item.lines[1].awardedAt, nil)
+  end
+  -- a date on a line that is not received never shows
+  local shown, item = tags({ { k = 1, awardedAt = "2026-11-28" } })
+  deep_eq(shown, { "TOP PICK" })
+  eq(item.lines[1].awardedAt, nil)
+end)
+
+test("tags: the date is the line's own: a player listed twice and received once has it on the first listing only", function()
+  local shown, item = tags({ { k = 1, awarded = true, awardedAt = "2026-11-21" }, { k = 2, awarded = true, awardedAt = "2026-12-02" },
+    { k = 1 } })
+  deep_eq(shown, { "RECEIVED Nov 21", "RECEIVED Dec 2", "NEXT UP" })
+  eq(item.lines[1].awardedAt, "2026-11-21")
+  eq(item.lines[3].awardedAt, nil)
+end)
+
+test("received dates: the calendar rule is Check.isCalendarDate's", function()
+  local checks = load_core({}, "Json", "Envelope", "Check").Check
+  for _, text in ipairs({ "2026-11-28", "2024-02-29", "2000-02-29", "1900-02-29", "2026-02-29", "2026-04-31", "2026-12-31",
+    "2026-00-01", "2026-01-00", "2026-1-01", "0000-02-29", "9999-12-31", "x", "" }) do
+    eq(PriorityView.receivedDate(text, 2026) ~= nil, checks.isCalendarDate(text))
+  end
 end)
 
 test("without notes, no item carries its council note", function()
@@ -501,8 +577,10 @@ test("item rows carry the item's fields, its itemId (none when typed by hand) an
   eq(blade.note, "Tanks first")
   eq(blade.mine, true)
   eq(blade.next, 2)
-  deep_eq(blade.lines[1], { n = 1, kind = "player", text = "Jorren Ashvale", class = "Warrior", awarded = true })
-  deep_eq(blade.lines[2], { n = 2, kind = "player", text = "Mirelle Dunmore", class = "Priest", me = true })
+  deep_eq(blade.lines[1], { n = 1, kind = "player", text = "Jorren Ashvale", class = "Warrior", awarded = true, tag = "RECEIVED",
+    tagKind = "received" })
+  deep_eq(blade.lines[2], { n = 2, kind = "player", text = "Mirelle Dunmore", class = "Priest", me = true, tag = "NEXT UP",
+    tagKind = "next" })
   eq(trinket.itemId, nil)
   eq(trinket.zone, "none")
   eq(itemOf(PriorityView.rows(browserNight(), { notes = false }, {}), "pr-blade").note, nil)

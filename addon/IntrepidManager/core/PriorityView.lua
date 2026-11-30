@@ -15,7 +15,7 @@
 -- with the item's icon, and two checkboxes. The window paints what these give it:
 --
 --   local prefs = ns.PriorityView.prefs(IntrepidManagerDB.settings)  -- the saved choices (settings.priorities), made valid
---   local view = ns.PriorityView.rows(night, { notes = access.notes, me = "Jorren Ashvale" },
+--   local view = ns.PriorityView.rows(night, { notes = access.notes, me = "Jorren Ashvale", year = 2026 },
 --     { zone = prefs.zone, mine = prefs.mine, hide = prefs.hide, collapsed = cs.saved, during = cs.during, openAll = scope ~= "" })
 --   view.zones   the dropdown: { { title = "All zones" }, { id = 991, key = "991", title = "Hollow Test Barrow", count }, ...,
 --                { id = "none", key = "none", title = "No zone", count } }: All zones first (no id), the zones A to Z by name
@@ -32,9 +32,12 @@
 --   item = { id, item, itemId, zone (its zone: an id or "none"), boss (the heading it is under), note (nil when notes do not show
 --            or there is none), mine (the player is on it and has not received it), awarded, complete, unassigned,
 --            next (the place of the first line not received and no finished note: the Raid Desk's "TOP PICK" or "NEXT UP"),
---            lines = { { n, kind ("player", "name" or "note"), text, class, awarded, done, me }, ... } }
---     Every line has its place, notes too, as the Raid Desk numbers them; `awarded` is the Raid Desk's RECEIVED. Every text comes
---     from the Raid Desk: the window cuts it and doubles each "|" (kit.fitAround).
+--            lines = { { n, kind ("player", "name" or "note"), text, class, awarded, awardedAt, done, me, tag, tagKind }, ... } }
+--     Every line has its place, notes too, as the Raid Desk numbers them; `awarded` is the Raid Desk's RECEIVED, and awardedAt the
+--     date the copy gives it (spec draft 8; only a day on the calendar, "2026-11-28"). tag is the line's label as the Raid Desk's
+--     PriorityList gives it (PriorityView.tag): "RECEIVED Nov 28" (the year only when it is not options.year: "RECEIVED Nov 28,
+--     2025"; with no date, "RECEIVED"), "DONE", "TOP PICK" or "NEXT UP", or nil; tagKind "received", "done" or "next". Every text
+--     comes from the Raid Desk: the window cuts it and doubles each "|" (kit.fitAround).
 
 local _, ns = ...
 
@@ -51,6 +54,8 @@ PriorityView.NO_ZONE = "none" -- the zone of a priority with none (the dropdown'
 PriorityView.NO_ZONE_TITLE = "No zone"
 PriorityView.COLLAPSED_MAX = 300 -- closed headings kept in the saved variables, the oldest dropped first (as on the Raid Desk)
 PriorityView.MINE = "mine" -- the collapse scope while Only mine is on
+-- The tags of a line, as the Raid Desk's PriorityList shows them.
+PriorityView.RECEIVED, PriorityView.DONE, PriorityView.TOP_PICK, PriorityView.NEXT_UP = "RECEIVED", "DONE", "TOP PICK", "NEXT UP"
 
 local MIDDOT = "\194\183" -- the Raid Desk writes an encounter as "<zone> \194\183 <boss>"
 -- The longest key kept, in bytes: "b:", a zoneId, "|" and an encounter of up to 120 characters of up to 4 bytes each (the Raid Desk
@@ -97,14 +102,62 @@ local function splitEncounter(encounter)
   return trim(string.sub(encounter, 1, at - 1)), trim(string.sub(encounter, at + #MIDDOT))
 end
 
--- What the list needs of the night once: the roster by k, and the player's name as it is compared.
+-- What the list needs of the night once: the roster by k, the player's name as it is compared, and the year of today.
 local function context(night, options)
   local normalize = ns.Names and ns.Names.normalize or function(name) return name end
   local byK = {}
   for _, p in ipairs(night.roster or {}) do
     if type(p) == "table" and p.k ~= nil then byK[p.k] = p end
   end
-  return { byK = byK, normalize = normalize, me = options.me and normalize(options.me) or nil, notes = options.notes }
+  return { byK = byK, normalize = normalize, me = options.me and normalize(options.me) or nil, notes = options.notes,
+    year = options.year }
+end
+
+-- Received dates (spec draft 8, the loot owner's decisions 1a and 2a of 2026-11-30) --------------------------------------------
+
+local MONTHS = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local DAYS_IN = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+
+-- The year, month and day of "2026-11-28", or nil when the text is not a day on the calendar (the rule of Check.isCalendarDate:
+-- month 01 to 12, day 01 to the month's last, February 29 only in a leap year). Pure Lua on the text: no clock.
+local function calendarDay(text)
+  if type(text) ~= "string" then return nil end
+  local year, month, day = string.match(text, "^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+  if not year then return nil end
+  year, month, day = tonumber(year), tonumber(month), tonumber(day)
+  if month < 1 or month > 12 or day < 1 then return nil end
+  local last = DAYS_IN[month]
+  if month == 2 and year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) then last = 29 end
+  if day > last then return nil end
+  return year, month, day
+end
+
+-- "Nov 28" for "2026-11-28" when `year` (today's) is 2026, "Nov 28, 2025" for "2025-11-28" (the year only when it is not today's,
+-- as the Raid Desk dates its awards; with no year given, always). nil for a text that is not a day on the calendar.
+function PriorityView.receivedDate(text, year)
+  local y, m, d = calendarDay(text)
+  if not y then return nil end
+  local short = MONTHS[m] .. " " .. string.format("%.0f", d)
+  if y == year then return short end
+  return short .. ", " .. string.format("%.0f", y)
+end
+
+-- A line's tag, as the Raid Desk's PriorityList labels it (src/features/loot/PriorityList.tsx): a note finished is DONE and the next
+-- open note NEXT UP; a player or name line received is RECEIVED, with its date when it has one; the next open line is TOP PICK when
+-- it is the first line, else NEXT UP. row: a line of itemOf; nextAt: the item's next; year: today's. Returns the text and its kind
+-- ("received", "done" or "next"), or nil.
+function PriorityView.tag(row, nextAt, year)
+  if row.kind == "note" then
+    if row.done then return PriorityView.DONE, "done" end
+    if row.n == nextAt then return PriorityView.NEXT_UP, "next" end
+    return nil
+  end
+  if row.awarded then
+    local date = PriorityView.receivedDate(row.awardedAt, year)
+    return date and (PriorityView.RECEIVED .. " " .. date) or PriorityView.RECEIVED, "received"
+  end
+  if row.n == nextAt then return row.n == 1 and PriorityView.TOP_PICK or PriorityView.NEXT_UP, "next" end
+  return nil
 end
 
 -- One priority as the window shows it (the fields of `item` above, without zone and boss).
@@ -129,10 +182,14 @@ local function itemOf(priority, ctx)
       row.me = true
       if not row.awarded then item.mine = true end
     end
-    if row.awarded then item.awarded = item.awarded + 1 end
+    if row.awarded then
+      item.awarded = item.awarded + 1
+      if row.kind ~= "note" and calendarDay(line.awardedAt) then row.awardedAt = line.awardedAt end
+    end
     if item.next == nil and not row.awarded and not row.done then item.next = n end
     item.lines[#item.lines + 1] = row
   end
+  for _, row in ipairs(item.lines) do row.tag, row.tagKind = PriorityView.tag(row, item.next, ctx.year) end
   return item
 end
 
@@ -430,9 +487,10 @@ local function bossBefore(a, b)
   return a.key < b.key
 end
 
--- The list as the window shows it (see the top of this file). state: { zone (an id, "none", or nil for All zones), mine, hide,
--- collapsed (the saved keys: a list or a set), during (the keys closed while Only mine is on), openAll (Only mine is on: then
--- `during` applies instead of `collapsed`) }.
+-- The list as the window shows it (see the top of this file). options: { notes (the council notes show), me (the player's full
+-- name), year (today's year, for the received dates; nil: every date shows its year) }. state: { zone (an id, "none", or nil for
+-- All zones), mine, hide, collapsed (the saved keys: a list or a set), during (the keys closed while Only mine is on), openAll
+-- (Only mine is on: then `during` applies instead of `collapsed`) }.
 function PriorityView.rows(night, options, state)
   options, state = options or {}, state or {}
   local view = {

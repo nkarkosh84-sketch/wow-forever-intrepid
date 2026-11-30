@@ -1669,6 +1669,23 @@ test("on the whole addon the Priorities tab shows the night for the choices made
   deep_eq(again.audit(), {})
 end)
 
+test("on the whole addon the Priorities tab dates a received line from the copy, with the year only when it is not this one", function()
+  local night = prioritiesNight()
+  night.priorities[2].lines = { { k = 2, awarded = true, awardedAt = "2026-11-28" }, { k = 1, awarded = true, awardedAt = "2025-11-28" },
+    { k = 2 } }
+  local game = loadWithMain({ prepare = function(g) g.env.IntrepidManagerDB = { night = night } end })
+  game.say("")
+  game.fire(tabButton(game, "Priorities"), "OnClick", "LeftButton")
+  local _, shawl = onScreen(game, "Shawl of Finished Business")
+  game.fire(shawl, "OnClick", "LeftButton")
+  -- (the game's clock is in 2026: date("*t") gives the year)
+  is_true(onScreen(game, "RECEIVED Nov 28") ~= nil)
+  is_true(onScreen(game, "RECEIVED Nov 28, 2025") ~= nil)
+  is_true(onScreen(game, "NEXT UP") ~= nil)
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
+
 test("on the whole addon a raider's Priorities tab shows the same night, Only mine follows the player's own name", function()
   local game = loadWithMain({ raider = true, prepare = function(g) g.env.IntrepidManagerDB = { night = prioritiesNight() } end })
   game.say("")
