@@ -405,6 +405,8 @@ The addon shows the same marks as the app. The app's rule is positional completi
    - failing that, the name-only lines whose name matches `to`.
 5. Mark the first of those lines that is not yet marked. When all are marked, nothing changes.
 
+**The Priorities tab shows the copy's marks only** (ADDON-004 as proposed, build 0.0.44). Its "(received)", Only mine and Hide completed & unassigned read each line's `awarded` and `done` as the night holds them, and skip steps 2 to 5: an item awarded in the addon since the copy shows as received there after the next Copy for addon. The addon's own awards are in the log of the account that made them only, so every guildmate's tab shows the same marks. The steps above are for the council windows, which do not show marks yet.
+
 The `known` list keeps an award from counting twice. After the night's awards are imported, a new "Copy for addon" already counts them in `awarded` and lists their `id` and `rev` in `known`. **The app must list every addon-made award of the phase it holds, removed ones included**: a removed award is not in `awarded`, and must not be counted again by the addon.
 
 **Size.** `known` grows by one entry (about 40 characters) per addon award in the phase. Even 500 awards cost about 20,000 characters. If a phase ever exceeds 1,000 addon awards, revisit this.
