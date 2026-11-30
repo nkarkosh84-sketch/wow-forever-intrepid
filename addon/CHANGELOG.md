@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Received dates and who is next** (build 0.0.46, ADDON-004 as proposed; the loot owner's decisions 1a and 2a of 2026-11-30). Only the Priorities tab and the import changed; no new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).
+  - **Each line on the right has its tag, as on the Raid Desk:** a player who received the item shows **RECEIVED** with the date ("RECEIVED Nov 28", with the year when it is not this year: "RECEIVED Nov 28, 2025"), a finished note **DONE**, and the next in line **TOP PICK** when it is the first line, else **NEXT UP**, in gold with its number (an open note next is always NEXT UP). They replace "(received)" and "(done)".
+  - **The dates come with the copy** (exchange spec draft 8: a received line's new optional date), written by the Raid Desk's Copy for addon from the change in the same pull request; until that is deployed, RECEIVED shows without a date, and so does a receipt whose date the Raid Desk does not have. Older addons read the new copies as before. Only a copy an older addon wrote again without the council notes (the audience "notes-officers") has no dates, until the next Copy for addon.
+  - As before, the tab counts what the copy says was received: an item awarded in the addon tonight shows as received after the next Copy for addon.
+  - Not tried in the game yet.
+
 - **Zones named from their bosses** (build 0.0.45, ADDON-004 as proposed; the loot owner's check of 0.0.44 in the game). Only the Priorities tab changed; no new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).
   - **A zone the copy does not name takes its name from its bosses:** the Raid Desk writes a boss as "Hollow Test Barrow · Grimtooth the Test Boss", so the zone's heading and its line in **Zone** say "Hollow Test Barrow" instead of "Zone 991". When its bosses name it in more than one way, the name most of them give wins (on a tie, the first A to Z), whatever is hidden or picked. A name the copy gives still comes first; a zone nothing names still says "Zone <id>".
   - **A boss heading no longer repeats its zone:** under "Hollow Test Barrow" the boss is "GRIMTOOTH THE TEST BOSS", not "HOLLOW TEST BARROW · GRIMTOOTH THE TEST BOSS". A boss that names another zone, and every boss under No zone, keeps its whole text.
