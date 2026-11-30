@@ -346,8 +346,9 @@ function MainWindow.new(kit, callbacks, options)
   -- headline. Left: a heading for each zone (with All zones) and each boss, each opening and closing with a click, and under them
   -- the items, each with its icon; hovering an item shows the game's tooltip of it. Right: the picked item (its icon and the same
   -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground, each
-  -- with its tag at the right end as the Raid Desk labels it (PriorityView.tag: RECEIVED with the date the copy gives, DONE in
-  -- the muted color; TOP PICK or NEXT UP in gold, with the next line's number).
+  -- with its tag at the right end as the Raid Desk labels it (PriorityView.tag: RECEIVED, DONE in the muted color; TOP PICK or
+  -- NEXT UP in gold, with the next line's number). The addon adds the date the copy gives after RECEIVED; the Raid Desk's list
+  -- shows none.
   -- The zone, the closed headings and both checkboxes are kept in settings.priorities (PriorityView.prefs); while Only mine is on
   -- every heading starts open, and what is closed then lasts until it is turned off (PriorityView's collapse scope).
   local function buildPriorities(page, pageWidth, pageHeight)

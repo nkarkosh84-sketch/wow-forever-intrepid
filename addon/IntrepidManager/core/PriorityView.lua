@@ -35,9 +35,10 @@
 --            lines = { { n, kind ("player", "name" or "note"), text, class, awarded, awardedAt, done, me, tag, tagKind }, ... } }
 --     Every line has its place, notes too, as the Raid Desk numbers them; `awarded` is the Raid Desk's RECEIVED, and awardedAt the
 --     date the copy gives it (spec draft 8; only a day on the calendar, "2026-11-28"). tag is the line's label as the Raid Desk's
---     PriorityList gives it (PriorityView.tag): "RECEIVED Nov 28" (the year only when it is not options.year: "RECEIVED Nov 28,
---     2025"; with no date, "RECEIVED"), "DONE", "TOP PICK" or "NEXT UP", or nil; tagKind "received", "done" or "next". Every text
---     comes from the Raid Desk: the window cuts it and doubles each "|" (kit.fitAround).
+--     PriorityList gives it (PriorityView.tag), with the date added in the addon (the loot owner's decision 1a of 2026-11-30;
+--     the Raid Desk's list shows RECEIVED without one): "RECEIVED Nov 28" (the year only when it is not options.year:
+--     "RECEIVED Nov 28, 2025"; with no date, "RECEIVED"), "DONE", "TOP PICK" or "NEXT UP", or nil; tagKind "received", "done" or
+--     "next". Every text comes from the Raid Desk: the window cuts it and doubles each "|" (kit.fitAround).
 
 local _, ns = ...
 
@@ -133,7 +134,8 @@ local function calendarDay(text)
 end
 
 -- "Nov 28" for "2026-11-28" when `year` (today's) is 2026, "Nov 28, 2025" for "2025-11-28" (the year only when it is not today's,
--- as the Raid Desk dates its awards; with no year given, always). nil for a text that is not a day on the calendar.
+-- as the Raid Desk's Recently recorded dates an award's night, src/features/loot/RecentAwardsModal.tsx; with no year given, always).
+-- nil for a text that is not a day on the calendar.
 function PriorityView.receivedDate(text, year)
   local y, m, d = calendarDay(text)
   if not y then return nil end
@@ -143,9 +145,10 @@ function PriorityView.receivedDate(text, year)
 end
 
 -- A line's tag, as the Raid Desk's PriorityList labels it (src/features/loot/PriorityList.tsx): a note finished is DONE and the next
--- open note NEXT UP; a player or name line received is RECEIVED, with its date when it has one; the next open line is TOP PICK when
--- it is the first line, else NEXT UP. row: a line of itemOf; nextAt: the item's next; year: today's. Returns the text and its kind
--- ("received", "done" or "next"), or nil.
+-- open note NEXT UP; a player or name line received is RECEIVED; the next open line is TOP PICK when it is the first line, else
+-- NEXT UP. The date after RECEIVED, when the line has one, is the addon's own (the loot owner's decision 1a of 2026-11-30): the
+-- Raid Desk's list shows RECEIVED without a date (it shows an award's date in Fix receipt and in the leaders' "Last awarded").
+-- row: a line of itemOf; nextAt: the item's next; year: today's. Returns the text and its kind ("received", "done" or "next"), or nil.
 function PriorityView.tag(row, nextAt, year)
   if row.kind == "note" then
     if row.done then return PriorityView.DONE, "done" end

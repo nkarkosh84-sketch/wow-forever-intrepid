@@ -13,9 +13,10 @@ return function(story)
     .. "zone with a priority A to Z, No zone last), Collapse all and Expand all, Hide completed & unassigned, Only mine, and when "
     .. "the copy was made. Left: a heading for each zone and boss with the count of items shown, a click closes or opens it (+ is "
     .. "closed); each item with its icon, the player's own in green; hovering an item shows the game's tooltip of it. Right: the "
-    .. "item picked, its council note and its lines, each with its tag as the Raid Desk labels it: RECEIVED with the date the copy "
-    .. "gives (the year only when it is not this one), DONE, and in gold TOP PICK or NEXT UP. The zone, the closed headings and "
-    .. "both boxes are kept in the saved variables.")
+    .. "item picked, its council note and its lines, each with its tag as the Raid Desk labels it: RECEIVED, DONE, and in gold "
+    .. "TOP PICK or NEXT UP. The addon adds the date the copy gives after RECEIVED (the year only when it is not this one); the "
+    .. "Raid Desk's list shows RECEIVED without a date. The zone, the closed headings and both boxes are kept in the saved "
+    .. "variables.")
 
   local NOW = 1796866200 -- 2026-12-10 01:30 UTC
 
