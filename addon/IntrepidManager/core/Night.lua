@@ -7,6 +7,7 @@
 -- Night.ago(seconds)                 "just now", "35 minutes ago", "2 hours ago", "3 days ago"
 -- Night.diff(held, result)           what a copy changes in the night the addon has (draft 6, ADDON-004), or nil
 -- Night.merge(held, result, at)      the night to keep after Import: the copy, plus what the addon had outside its scope
+-- Night.zonesFromText(night)         the zone names of a night a build before 0.0.44 imported, read once from the copy's text
 -- Night.covers(scope, row)           whether a priority or a boss is inside what a copy covers
 -- Night.signature(priority, byK)     a priority's content as one string, its lines by roster id
 -- Night.write(result, options)       the night string again, from the rows that passed the checks (options.notes = false: without the
@@ -383,7 +384,7 @@ local function mergeZones(held, result, priorities, bosses)
   end
   for _, rows in ipairs({ priorities, bosses }) do
     for _, row in ipairs(rows) do
-      if row.zoneId ~= nil then used[row.zoneId] = true end
+      if type(row) == "table" and row.zoneId ~= nil then used[row.zoneId] = true end
     end
   end
   for _, z in ipairs(type(held) == "table" and type(held.zones) == "table" and held.zones or {}) do
@@ -435,6 +436,21 @@ function Night.merge(held, result, importedAt)
     roster = result.roster, bosses = bosses, zones = mergeZones(d and held or nil, result, priorities, bosses),
     priorities = priorities, removed = removed, skipped = #result.skipped, importedAt = importedAt,
   }, d
+end
+
+-- The zone names (draft 7) of a night a build before 0.0.44 imported: its merge kept no `zones`, but the copy's text the night keeps
+-- (`text`: as it was pasted or came by the priority sync) may name them. Read once from that text: the names of the zones a priority
+-- or boss of the night is in, A to Z. The night is changed in place and has `zones` afterwards (empty when the text names none or does
+-- not read), so the text is read only once. Returns whether it read the text: false for a night that has `zones` (imported by 0.0.44
+-- or later) or no text (imported with 0.0.40 or earlier).
+function Night.zonesFromText(night)
+  if type(night) ~= "table" or night.zones ~= nil or type(night.text) ~= "string" then return false end
+  local ok, result = pcall(Night.read, night.text)
+  local named = ok and type(result) == "table" and result.ok and result.zones or {}
+  -- (as names the addon had: kept only for a zone a priority or boss of the night is in)
+  night.zones = mergeZones({ zones = named }, { zones = {} }, type(night.priorities) == "table" and night.priorities or {},
+    type(night.bosses) == "table" and night.bosses or {})
+  return true
 end
 
 -- Writing a night (spec draft 6, ADDON-004) ---------------------------------------------------------------------------------

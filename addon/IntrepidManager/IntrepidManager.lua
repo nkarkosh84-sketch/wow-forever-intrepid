@@ -154,6 +154,8 @@ local function prioritiesModel(state)
   local access = View.access(audience().byRank == true)
   if not access.see then return { headline = "", view = View.rows(nil) } end
   local night = getExchange().night()
+  -- a night a build before 0.0.44 imported kept no zone names: read them once from the copy's text it keeps
+  pcall(ns.Night.zonesFromText, night)
   local okName, me = pcall(GetUnitName, "player", true)
   return {
     headline = View.headline(night, GetServerTime()),

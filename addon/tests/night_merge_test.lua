@@ -262,6 +262,56 @@ test("a held night from a build before 0.0.44 (no zones) or with odd entries mer
   deep_eq(names(Night.merge(before, copy, SCOPED_AT)), { "991=Hollow Test Barrow", "992=Sunken Fixture Halls" })
 end)
 
+-- A night as a build before 0.0.44 kept it: its merge had no `zones`, and the entry point kept the copy's text with it.
+local function keptBy043(text)
+  local night = Night.merge(nil, Night.read(text), SCOPED_AT + 60)
+  night.zones, night.text = nil, text
+  return night
+end
+
+test("Night.zonesFromText: a night kept by a build before 0.0.44 gets the zone names of the copy's text it keeps, once", function()
+  local text = read_file(FIXTURES .. "night-scoped.j.txt")
+  local night = keptBy043(text)
+  is_true(Night.zonesFromText(night))
+  deep_eq(names(night), { "991=Hollow Test Barrow" })
+  -- read once: the night has its names now, and a later call changes nothing
+  night.zones[1].name = "Renamed Since"
+  eq(Night.zonesFromText(night), false)
+  eq(night.zones[1].name, "Renamed Since")
+  -- only the zones a priority or boss of the night is in (the copy may name others), A to Z
+  local result = smallWith(function(model)
+    withZone992(model)
+    model.zones = Json.list({ HALLS, { zoneId = 993, name = "Glass Test Spire" }, BARROW })
+  end)
+  local wider = keptBy043(Night.write(result))
+  is_true(Night.zonesFromText(wider))
+  deep_eq(names(wider), { "991=Hollow Test Barrow", "992=Sunken Fixture Halls" })
+end)
+
+test("Night.zonesFromText: a text with no names or one that does not read leaves the night with none, read once; a night of 0.0.44 or with no text is left as it is", function()
+  local plain = keptBy043(read_file(FIXTURES .. "night-small.j.txt"))
+  is_true(Night.zonesFromText(plain))
+  deep_eq(plain.zones, {})
+  eq(Night.zonesFromText(plain), false)
+  local broken = keptBy043(read_file(FIXTURES .. "night-scoped.j.txt"))
+  broken.text = "IM1:night:j:3:{}:00000000"
+  is_true(Night.zonesFromText(broken))
+  deep_eq(broken.zones, {})
+  -- 0.0.44 keeps `zones` (empty or not) with every import: never read again
+  local current = held(readFixture("night-scoped"))
+  current.text = read_file(FIXTURES .. "night-scoped.j.txt")
+  current.zones = {}
+  eq(Night.zonesFromText(current), false)
+  deep_eq(current.zones, {})
+  -- no text (a copy imported with 0.0.40 or earlier), no night, a text that is not text
+  local bare = keptBy043(read_file(FIXTURES .. "night-scoped.j.txt"))
+  bare.text = nil
+  eq(Night.zonesFromText(bare), false)
+  eq(bare.zones, nil)
+  eq(Night.zonesFromText(nil), false)
+  eq(Night.zonesFromText({ text = 7 }), false)
+end)
+
 test("Night.write carries the zone names, without the wrong entries, with and without the council notes", function()
   local result = smallWith(function(model)
     model.zones = Json.list({ BARROW, { zoneId = 0, name = "Bad" }, HALLS })

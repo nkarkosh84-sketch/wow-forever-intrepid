@@ -1684,3 +1684,20 @@ test("on the whole addon a raider's Priorities tab shows the same night, Only mi
   eq(string.find(game.output(), "error", 1, true), nil)
   deep_eq(game.audit(), {})
 end)
+
+test("on the whole addon a night a build before 0.0.44 imported shows the zone names of the copy's text it keeps, read once", function()
+  -- 0.0.41 to 0.0.43 kept the night without `zones` (their merge did not know it) and the copy's text with it, names and all
+  local text = read_file(SPEC .. "fixtures/night-scoped.j.txt")
+  local reader = load_core({}, "Crc32", "Json", "Envelope", "Ids", "Check", "Night")
+  local night = reader.Night.merge(nil, reader.Night.read(text), 1796866200)
+  night.zones, night.text = nil, text
+  local game = loadWithMain({ prepare = function(g) g.env.IntrepidManagerDB = { night = night } end })
+  game.say("")
+  game.fire(tabButton(game, "Priorities"), "OnClick", "LeftButton")
+  is_true(onScreen(game, "Hollow Test Barrow  2") ~= nil)
+  eq(onScreen(game, "Zone 991  2"), nil)
+  is_true(buttonWith(game, "Zone: All zones") ~= nil)
+  deep_eq(game.env.IntrepidManagerDB.night.zones, { { zoneId = 991, name = "Hollow Test Barrow" } })
+  eq(string.find(game.output(), "error", 1, true), nil)
+  deep_eq(game.audit(), {})
+end)
