@@ -32,8 +32,8 @@ const base = (): NightInput => ({
   raid: { id: 'raid-1209', date: '2026-12-09', name: 'Wednesday Test Night', size: 20 },
   locked: ['PlayerTessAAAAAAAAA1', 'PlayerOrrinAAAAAAAA2'],
   tables: [
-    { zoneId: 991, sources: [{ npcId: 990001, name: 'Grimjaw' }, { npcId: 990002, name: 'Second Boss' }] },
-    { zoneId: 993, sources: [{ npcId: 990009, name: 'Elsewhere' }] },
+    { zoneId: 991, name: 'Test Hold', sources: [{ npcId: 990001, name: 'Grimjaw' }, { npcId: 990002, name: 'Second Boss' }] },
+    { zoneId: 993, name: 'Elsewhere Keep', sources: [{ npcId: 990009, name: 'Elsewhere' }] },
   ],
 })
 
@@ -132,6 +132,33 @@ describe('buildNight', () => {
     assert.equal(buildNight({ ...base(), tables: [] }).model.bosses, undefined)
   })
 
+  it('names the zones of the priorities and bosses that the drop tables name, and no other', () => {
+    // 991 is in the tables; 992 (the cloak's) is not; 993 is in the tables but no priority is in it
+    assert.deepEqual(buildNight(base()).model.zones, [{ zoneId: 991, name: 'Test Hold' }])
+    assert.equal(buildNight({ ...base(), tables: [] }).model.zones, undefined)
+    assert.equal(buildNight({ ...base(), tables: base().tables?.map((table) => ({ zoneId: table.zoneId, sources: table.sources })) }).model.zones, undefined)
+    // narrowed to zone 992, which the tables cannot name: no entry, and no field
+    assert.equal(buildNight({ ...base(), zones: [992] }).model.zones, undefined)
+  })
+
+  it('lists the zone names A to Z, the first table of a zone winning, trimmed and cut to 80 code points without splitting a character', () => {
+    const cloakIn993 = { ...cloak, zoneId: 993 }
+    const long = `${'Z'.repeat(79)}\u{1F409}\u{1F409}`
+    const zones = buildNight({
+      ...base(),
+      priorities: [blade, cloakIn993, priority('pr-far', 'Far Boots', ['Tess'], undefined, { zoneId: 994 }), priority('pr-nul', 'Nul Gloves', ['Tess'], undefined, { zoneId: 995 })],
+      tables: [
+        { zoneId: 993, name: '  Amber Test Vault ', sources: [] },
+        { zoneId: 991, name: long, sources: [] },
+        { zoneId: 993, name: 'A Later Table', sources: [] },
+        { zoneId: 994, name: '   ', sources: [] },
+        { zoneId: 995, name: 'Nul\u0000Keep', sources: [] },
+      ],
+    }).model.zones
+    assert.deepEqual(zones, [{ zoneId: 993, name: 'Amber Test Vault' }, { zoneId: 991, name: `${'Z'.repeat(79)}\u{1F409}` }])
+    assert.equal([...(zones?.[1]?.name ?? '')].length, 80)
+  })
+
   it('names the raid, and leaves out one the addon could not read', () => {
     assert.deepEqual(buildNight(base()).model.raid, { id: 'raid-1209', date: '2026-12-09', name: 'Wednesday Test Night', size: 20 })
     const bad = buildNight({ ...base(), raid: { id: 'raid.1209', date: '2026-12-09', name: 'Dotted', size: 20 } })
@@ -163,6 +190,8 @@ describe('copyForAddon', () => {
     const payload = result.text.slice(result.text.indexOf('{'), result.text.lastIndexOf(':'))
     assert.deepEqual(JSON.parse(payload).roster[4], { k: 5, id: 'PlayerOddAAAAAAAAAA5', name: 'O"Brae\\n', surname: 'Ærinwald|x', class: 'Druid' })
     assert.equal(JSON.parse(payload).priorities[0].note, 'Tanks "first", then |DPS|')
+    assert.deepEqual(JSON.parse(payload).zones, [{ zoneId: 991, name: 'Test Hold' }])
+    assert.ok(result.text.includes('"zoneId":991}],"zones":[{"zoneId":991,"name":"Test Hold"}],"priorities":['))
   })
 
   it('makes an empty night when the phase has no priorities and there is no roster', () => {

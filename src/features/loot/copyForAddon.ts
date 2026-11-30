@@ -25,11 +25,15 @@
 // 12. Scope and revisions (draft 6, ADDON-004): `scope` says what the copy covers, `{}` for the whole phase or the sorted `zones` it was narrowed to, so
 //     the addon can merge it with an earlier copy (a priority missing from what the copy covers was removed). Each priority carries its `rev` (the
 //     app's revision, which every edit, reorder, hide and show raises), left out on a priority from before the Log began.
+// 13. Zone names (draft 7, ADDON-004): one entry per zoneId of a priority or boss in the string that the drop tables (`tables`) name, with the
+//     table's name trimmed and cut to RAID_ZONE_NAME_MAX code points (as a raid keeps a zone's name; counted in code points, so a cut never splits
+//     a character), A to Z by name. A zone the tables do not name, or name blank or with a NUL, gets no entry: the addon then calls it "Zone <id>".
 
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
 import { phaseNoOf } from '../../shared/game/phases.ts'
-import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightPlayer, type NightPriority, type NightRaid } from './nightString.ts'
+import { RAID_ZONE_NAME_MAX } from '../../shared/game/zoneList.ts'
+import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightPlayer, type NightPriority, type NightRaid, type NightZone } from './nightString.ts'
 
 // Structural types, so Node runs the tests directly. PlayerRecord, PriorityRecord, AwardRecord, RaidRecord (guildApi.ts) and LootTableCapture
 // (shared/game/lootTables.ts) satisfy them.
@@ -37,7 +41,7 @@ type Player = { id: string; name: string; surname?: string; className: string; r
 type Priority = { id: string; item: string; encounter: string; rankedPlayers: string[]; rankedIds?: string[]; councilNote: string; itemId?: number; zoneId?: number; npcId?: number; phaseNo?: number; carriedFrom?: string; rev?: number; hidden?: true }
 type Award = { id?: string; priorityId?: string; item: string; recipient: string; recipientId?: string; awardedAt?: string; createdAt?: unknown; phaseNo?: number; status?: unknown; sourceKind?: string; sourceId?: string; sourceRev?: number }
 type Raid = { id: string; date: string; name: string; size: 10 | 20 | 40 }
-type Table = { zoneId: number; sources: readonly { npcId: number; name: string }[] }
+type Table = { zoneId: number; name?: string; sources: readonly { npcId: number; name: string }[] }
 
 export type NightInput = {
   /** This string's own id, new each time (newNightId). */
@@ -56,7 +60,7 @@ export type NightInput = {
   raid?: Raid
   /** The ids of the night's locked roster, when the app has one. */
   locked?: Iterable<string>
-  /** The phase's drop tables, for the bosses the addon can name from a corpse. */
+  /** The phase's drop tables, for the bosses the addon can name from a corpse and the names of their zones. */
   tables?: readonly Table[]
   /** Narrow the priorities to these zones (a priority with no zone stays). */
   zones?: Iterable<number>
@@ -199,6 +203,17 @@ export function buildNight(input: NightInput): NightResult {
     }
   }
 
+  // Zone names (choice 13).
+  const usedZones = new Set([...priorityZones, ...bosses.flatMap((boss) => (boss.zoneId === undefined ? [] : [boss.zoneId]))])
+  const zoneNames = new Map<number, string>()
+  for (const table of input.tables ?? []) {
+    if (!usedZones.has(table.zoneId) || zoneNames.has(table.zoneId) || table.name === undefined) continue
+    const name = [...table.name.trim()].slice(0, RAID_ZONE_NAME_MAX).join('')
+    if (isBlank(name) || name.includes('\u0000')) continue
+    zoneNames.set(table.zoneId, name)
+  }
+  const zoneList: NightZone[] = [...zoneNames].map(([zoneId, name]) => ({ zoneId, name })).sort((a, b) => a.name.localeCompare(b.name) || a.zoneId - b.zoneId)
+
   // Raid (choice 4).
   let raid: NightRaid | undefined
   if (input.raid) {
@@ -224,6 +239,7 @@ export function buildNight(input: NightInput): NightResult {
     known: knownList.length > 0 ? knownList : undefined,
     roster,
     bosses: bosses.length > 0 ? bosses : undefined,
+    zones: zoneList.length > 0 ? zoneList : undefined,
     priorities,
   }
   return { model, warnings }

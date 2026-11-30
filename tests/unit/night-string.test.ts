@@ -113,6 +113,12 @@ describe('encodeNight', () => {
     assert.equal(payload, '{"schema":1,"id":"n-test","at":1796862600,"by":"RaidDesk/test","phase":0,"roster":[],"priorities":[{"id":"pr1","item":"Test Item","lines":[]}]}')
   })
 
+  it('writes the zone names (draft 7) after the bosses, each as zoneId then name', () => {
+    const night = { ...empty, zones: [{ name: 'Hollow Test Barrow', zoneId: 991 }], bosses: [{ npcId: 990001, name: 'Grimtooth the Test Boss', zoneId: 991 }] }
+    assert.equal(payloadOf(encodeNight(night)), '{"schema":1,"id":"n-test","at":1796862600,"by":"RaidDesk/test","phase":0,"roster":[],"bosses":[{"npcId":990001,"name":"Grimtooth the Test Boss","zoneId":991}],"zones":[{"zoneId":991,"name":"Hollow Test Barrow"}],"priorities":[]}')
+    assert.throws(() => encodeNight({ ...empty, zones: [{ zoneId: 991, name: 'x', kind: 'raid' }] } as unknown as NightModel), /zones\[0\]: unknown fields kind/)
+  })
+
   it('refuses a field the spec does not have', () => {
     assert.throws(() => encodeNight({ ...empty, extra: 1 } as unknown as NightModel), /unknown fields extra/)
     assert.throws(() => encodeNight({ ...empty, roster: [{ k: 1, id: 'p1', name: 'Tess', mainId: 'p2' }] } as unknown as NightModel), /roster\[0\]: unknown fields mainId/)

@@ -11,6 +11,8 @@ export type NightKnown = { id: string; rev: number }
 export type NightScope = { zones?: number[] }
 export type NightPlayer = { k: number; id: string; name: string; surname?: string; class?: string; role?: string; main?: number; locked?: true }
 export type NightBoss = { npcId: number; name: string; zoneId?: number }
+/** A zone's name (draft 7), for the addon's zone headings: 1 to 80 characters. */
+export type NightZone = { zoneId: number; name: string }
 export type NightLine = { k: number; awarded?: true } | { name: string; awarded?: true } | { text: string; done?: true }
 export type NightPriority = { id: string; rev?: number; item: string; itemId?: number; encounter?: string; npcId?: number; zoneId?: number; note?: string; lines: NightLine[] }
 export type NightModel = {
@@ -24,16 +26,18 @@ export type NightModel = {
   known?: NightKnown[]
   roster: NightPlayer[]
   bosses?: NightBoss[]
+  zones?: NightZone[]
   priorities: NightPriority[]
 }
 
 // The canonical field order of every object (the tables of section 5.1; addon/tools/exchange_fixtures.py has the same lists).
-const NIGHT = ['schema', 'id', 'at', 'by', 'phase', 'scope', 'raid', 'known', 'roster', 'bosses', 'priorities']
+const NIGHT = ['schema', 'id', 'at', 'by', 'phase', 'scope', 'raid', 'known', 'roster', 'bosses', 'zones', 'priorities']
 const SCOPE = ['zones']
 const RAID = ['id', 'date', 'name', 'size']
 const KNOWN = ['id', 'rev']
 const PLAYER = ['k', 'id', 'name', 'surname', 'class', 'role', 'main', 'locked']
 const BOSS = ['npcId', 'name', 'zoneId']
+const ZONE = ['zoneId', 'name']
 const PRIORITY = ['id', 'rev', 'item', 'itemId', 'encounter', 'npcId', 'zoneId', 'note', 'lines']
 const LINE = ['k', 'name', 'text', 'awarded', 'done']
 
@@ -62,6 +66,7 @@ export function canonicalNight(model: NightModel): Plain {
   if (model.known) out.known = model.known.map((entry, index) => ordered(entry, KNOWN, `known[${index}]`))
   out.roster = model.roster.map((player, index) => ordered(player, PLAYER, `roster[${index}]`))
   if (model.bosses) out.bosses = model.bosses.map((boss, index) => ordered(boss, BOSS, `bosses[${index}]`))
+  if (model.zones) out.zones = model.zones.map((zone, index) => ordered(zone, ZONE, `zones[${index}]`))
   out.priorities = model.priorities.map((priority, index) => ({
     ...ordered(priority, PRIORITY, `priorities[${index}]`),
     lines: priority.lines.map((line, at) => ordered(line, LINE, `priorities[${index}].lines[${at}]`)),
