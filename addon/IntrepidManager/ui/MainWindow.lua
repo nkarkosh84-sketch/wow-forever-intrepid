@@ -479,8 +479,14 @@ function MainWindow.new(kit, callbacks, options)
       if not ok then return true end -- (no way to ask: try the item's link)
       return answer ~= nil
     end
-    local function showTip(owner, item, below)
+    -- What the tooltip shows now, from the pointer on a line of the list (entry) or on the item on the right: { owner, entry,
+    -- below, id, itemId, item }; nil when it is hidden. A repaint the player did not start (main.repaint) changes what is under a
+    -- pointer that has not moved, without an OnEnter or OnLeave: followTip then shows the tooltip of what is there now.
+    local tip
+    local function showTip(owner, item, below, entry)
+      tip = nil
       if not (item and GameTooltip) then return end
+      tip = { owner = owner, entry = entry, below = below, id = item.id, itemId = item.itemId, item = item.item }
       if below then
         GameTooltip:SetOwner(owner, "ANCHOR_NONE")
         GameTooltip:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
@@ -495,7 +501,17 @@ function MainWindow.new(kit, callbacks, options)
       GameTooltip:Show()
     end
     local function hideTip()
+      tip = nil
       if GameTooltip then GameTooltip:Hide() end
+    end
+    -- The tooltip under the pointer (on the line `entry`, or on the right when entry is nil) once that shows `item` (nil: no item).
+    local function followTip(entry, item)
+      if not tip or tip.entry ~= entry then return end
+      if not item then
+        hideTip()
+      elseif item.id ~= tip.id or item.itemId ~= tip.itemId or item.item ~= tip.item then
+        showTip(tip.owner, item, tip.below, entry)
+      end
     end
 
     -- The item on the right: the one picked while it shows; else (nothing picked yet, or it went) the first item on screen, and
@@ -548,7 +564,7 @@ function MainWindow.new(kit, callbacks, options)
       entry.label = kit.label(entry.frame, "", { width = rowWidth })
       entry.frame:SetScript("OnClick", kit.safe(function() clicked(entry) end))
       entry.frame:SetScript("OnEnter", kit.safe(function(owner)
-        if entry.row and entry.row.kind == "item" then showTip(owner, entry.row) end
+        if entry.row and entry.row.kind == "item" then showTip(owner, entry.row, nil, entry) end
       end))
       entry.frame:SetScript("OnLeave", kit.safe(hideTip))
       itemRows[i] = entry
@@ -622,6 +638,10 @@ function MainWindow.new(kit, callbacks, options)
         itemRows[i].frame:Hide()
         itemRows[i].row = nil
       end
+      if tip and tip.entry then
+        local row = tip.entry.row
+        followTip(tip.entry, row and row.kind == "item" and row or nil)
+      end
       items.setContentHeight(y)
       local why = view.empty and MainWindow.EMPTY_WHY[view.empty] or ""
       itemsEmpty:SetText(kit.fit(why, leftWidth - 20))
@@ -666,11 +686,14 @@ function MainWindow.new(kit, callbacks, options)
       end
       for i = lineCount + 1, #lineRows do lineRows[i].frame:Hide() end
       lines.setContentHeight(lineCount * m.row)
+      followTip(nil, item)
     end
 
-    -- Ask for the list as the choices are now, and paint all of it.
-    function paint()
-      zoneDrop.close()
+    -- Ask for the list as the choices are now, and paint all of it. A change the player makes here closes the zone list; a repaint
+    -- they did not start (`keepOpen`: main.repaint after a copy came by the sync or an award, or the tab picked) leaves it open, and
+    -- zoneDrop.set paints it again with the zones of now.
+    function paint(keepOpen)
+      if not keepOpen then zoneDrop.close() end
       local scope = View.collapseScope(prefs.mine)
       cs = View.enteringScope(cs, scope)
       local model = ask("prioritiesModel", { zone = prefs.zone, mine = prefs.mine, hide = prefs.hide, collapsed = cs.saved,
@@ -715,9 +738,10 @@ function MainWindow.new(kit, callbacks, options)
     titleHit:SetScript("OnLeave", kit.safe(hideTip))
     page:HookScript("OnHide", function()
       zoneDrop.close()
+      tip = nil -- (the game hides the tooltip of a frame that hides; the pointer is no longer on the tab)
     end)
 
-    painters.priorities = paint
+    painters.priorities = function() paint(true) end
   end
 
   -- The council, beside the version list: the rank, the names in the group on it, why only the loot master votes.

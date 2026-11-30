@@ -925,6 +925,84 @@ test("Priorities: hovering an item shows the game's tooltip beside the list and 
   deep_eq(scene.game.audit(), {})
 end)
 
+test("Priorities: a repaint the player did not start keeps the tooltip on what is under the pointer now, and the zone list open", function()
+  -- (main.repaint: after a copy came in by the sync, or an award; the pointer has not moved, so no OnEnter or OnLeave comes)
+  local sample = {}
+  local scene, parts = prioritiesOpen({ sample = sample })
+  local Sample = scene.ns.UI.Sample
+  local withoutBlade = Sample.prioritiesNight()
+  table.remove(withoutBlade.priorities, 1)
+  -- the pointer on the gauntlets; a copy without the blade puts the Matron's heading on that line: the tooltip goes
+  local line = rowWith(scene, "Gauntlets of Waiting")
+  scene.game.fire(line.frame, "OnEnter")
+  sample.night = withoutBlade
+  scene.tips = {}
+  scene.main.repaint()
+  eq(text(scene, line.bossTitle), "MATRON VEXA'RI  2")
+  deep_eq(scene.tips, { { "hide" } })
+  scene.game.fire(line.frame, "OnLeave")
+  -- the pointer on the cloak; the blade back puts it on that line: its tooltip shows
+  line = rowWith(scene, "Cloak of the Mock")
+  scene.game.fire(line.frame, "OnEnter")
+  sample.night = nil
+  scene.tips = {}
+  scene.main.repaint()
+  eq(text(scene, line.label), "Blade of the Fixture")
+  deep_eq(scene.tips, { { "owner", line.frame, "ANCHOR_RIGHT" }, { "link", "item:900101" }, { "show" } })
+  -- the same item on the line: nothing changes
+  scene.tips = {}
+  scene.main.repaint()
+  deep_eq(scene.tips, {})
+  -- the line gone (nothing in the addon): the tooltip goes
+  sample.night = false
+  scene.main.repaint()
+  deep_eq(scene.tips, { { "hide" } })
+  scene.game.fire(line.frame, "OnLeave")
+  -- the pointer on the item on the right: the item that comes there shows its tooltip
+  sample.night = nil
+  scene.main.repaint()
+  eq(text(scene, parts.title), "Blade of the Fixture")
+  scene.game.fire(parts.titleHit, "OnEnter")
+  sample.night = withoutBlade
+  scene.tips = {}
+  scene.main.repaint()
+  eq(text(scene, parts.title), "Cloak of the Mock")
+  deep_eq(scene.tips, { { "owner", parts.titleHit, "ANCHOR_NONE" }, { "point", "TOPLEFT", parts.titleHit, "BOTTOMLEFT" },
+    { "link", "item:900102" }, { "show" } })
+  sample.night = false
+  scene.tips = {}
+  scene.main.repaint()
+  deep_eq(scene.tips, { { "hide" } })
+  scene.game.fire(parts.titleHit, "OnLeave")
+  -- another tab picked while the pointer was on a line: back on the tab, no tooltip comes by itself
+  sample.night = nil
+  scene.main.repaint()
+  scene.game.fire(rowWith(scene, "Cloak of the Mock").frame, "OnEnter")
+  scene.main.select("history")
+  sample.night = withoutBlade
+  scene.tips = {}
+  scene.main.select("priorities")
+  deep_eq(scene.tips, {})
+  -- the zone list open: a repaint leaves it open, painted again with the zones of now
+  sample.night = withoutBlade
+  scene.main.repaint()
+  press(scene, parts.zone.button)
+  is_true(visible(scene, parts.zone.popup))
+  local more = Sample.prioritiesNight()
+  more.priorities[#more.priorities + 1] = { id = "pr-orb", item = "Orb of the New Wing", itemId = 900113, zoneId = 994,
+    encounter = "Keeper of the New Wing", lines = { { k = 3 } } }
+  sample.night = more
+  scene.main.repaint()
+  is_true(visible(scene, parts.zone.popup))
+  deep_eq(texts(scene, parts.zone.lines, "text"), { "All zones", "Hollow Test Barrow", "Sunken Fixture Halls", "Zone 993", "Zone 994",
+    "No zone" })
+  -- a change the player makes closes it
+  press(scene, rowWith(scene, "GRIMTOOTH THE TEST BOSS  3").frame)
+  eq(visible(scene, parts.zone.popup), false)
+  deep_eq(scene.errors, {})
+  deep_eq(scene.game.audit(), {})
+end)
+
 test("Priorities: an icon the game does not have yet is the question mark until GET_ITEM_INFO_RECEIVED; no C_Item never raises", function()
   local icons = {}
   for id, texture in pairs({ [900101] = "Interface\\Icons\\INV_Sword_27" }) do icons[id] = texture end
