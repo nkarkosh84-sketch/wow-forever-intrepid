@@ -14,8 +14,9 @@
 -- The list (the loot owner's decisions of 2026-11-30): a zone dropdown, zone and boss headings that open and close, item rows
 -- with the item's icon, and two checkboxes. The window paints what these give it:
 --
+--   local prefs = ns.PriorityView.prefs(IntrepidManagerDB.settings)  -- the saved choices (settings.priorities), made valid
 --   local view = ns.PriorityView.rows(night, { notes = access.notes, me = "Jorren Ashvale" },
---     { zone = zone, mine = mine, hide = hide, collapsed = cs.saved, during = cs.during, openAll = scope ~= "" })
+--     { zone = prefs.zone, mine = prefs.mine, hide = prefs.hide, collapsed = cs.saved, during = cs.during, openAll = scope ~= "" })
 --   view.zones   the dropdown: { { title = "All zones" }, { id = 991, key = "991", title = "Hollow Test Barrow", count }, ...,
 --                { id = "none", key = "none", title = "No zone", count } }: All zones first (no id), the zones A to Z by name
 --                ("Zone 991" when the copy names none), No zone last and only when a priority has no zone
@@ -552,4 +553,29 @@ function PriorityView.rows(night, options, state)
     view.empty = state.mine and "mine" or (state.hide and "hide" or nil)
   end
   return view
+end
+
+-- Saved choices (IntrepidManagerDB.settings.priorities) ----------------------------------------------------------------------
+--
+-- { zone = <a zoneId or "none"; nil: All zones>, collapsed = { <closed heading keys, oldest first> }, mine = true or nil,
+--   hide = true or nil }. Per account, as the Raid Desk keeps its choices per browser. An install from before 0.0.44 has no such
+-- table: it starts with All zones, every heading open and both checkboxes off.
+
+-- The saved choices in `settings` (IntrepidManagerDB.settings), made valid in place and returned: a missing or wrong table becomes
+-- the defaults, a wrong zone is All zones, the closed keys are read as readCollapsed reads them, and the checkboxes are true or nil.
+function PriorityView.prefs(settings)
+  if type(settings) ~= "table" then return { collapsed = {} } end
+  local prefs = settings.priorities
+  if type(prefs) ~= "table" then
+    prefs = {}
+    settings.priorities = prefs
+  end
+  if not (isGameId(prefs.zone) or prefs.zone == PriorityView.NO_ZONE) then prefs.zone = nil end
+  prefs.collapsed = PriorityView.readCollapsed(prefs.collapsed)
+  prefs.mine = prefs.mine == true or nil
+  prefs.hide = prefs.hide == true or nil
+  for name in pairs(prefs) do
+    if name ~= "zone" and name ~= "collapsed" and name ~= "mine" and name ~= "hide" then prefs[name] = nil end
+  end
+  return prefs
 end

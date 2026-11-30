@@ -514,6 +514,31 @@ test("the saved list of closed headings: newest last, opened ones taken out, at 
   eq(read[1], "b:991|6")
 end)
 
+test("the saved choices: an install from before 0.0.44 gets the defaults; odd values are made valid in place", function()
+  local settings = { mainTab = "priorities", minimapHidden = true }
+  local prefs = PriorityView.prefs(settings)
+  eq(settings.priorities, prefs)
+  deep_eq(prefs, { collapsed = {} })
+  eq(settings.mainTab, "priorities")
+  eq(settings.minimapHidden, true)
+  -- valid values stay, and the same table comes back
+  settings.priorities = { zone = 991, collapsed = { "z:991" }, mine = true, hide = true }
+  deep_eq(PriorityView.prefs(settings), { zone = 991, collapsed = { "z:991" }, mine = true, hide = true })
+  settings.priorities.zone = "none"
+  eq(PriorityView.prefs(settings).zone, "none")
+  -- odd ones are fixed
+  settings.priorities = { zone = "991", collapsed = "z:991", mine = "yes", hide = 1, extra = 5 }
+  deep_eq(PriorityView.prefs(settings), { collapsed = {} })
+  for _, odd in ipairs({ 0, 1.5, -3, 100000001, true, {} }) do
+    settings.priorities = { zone = odd }
+    eq(PriorityView.prefs(settings).zone, nil)
+  end
+  settings.priorities = 7
+  deep_eq(PriorityView.prefs(settings), { collapsed = {} })
+  -- no settings table: defaults, nothing kept
+  deep_eq(PriorityView.prefs(nil), { collapsed = {} })
+end)
+
 test("the list never raises on no night or an odd one", function()
   local empty = PriorityView.rows(nil, {}, {})
   deep_eq(empty.rows, {})
@@ -533,4 +558,20 @@ test("a merged night carries the copy's zone names to the headings", function()
   eq(view.zones[2].title, "Hollow Test Barrow")
   eq(view.rows[1].title, "Hollow Test Barrow")
   eq(view.rows[2].title, "Grimtooth the Test Boss")
+end)
+
+test("the saved choices and a night with zone names survive the saved-variables file (a /reload)", function()
+  local Saved = dofile("tests/support/saved_variables.lua")
+  local settings = { mainTab = "priorities" }
+  local prefs = PriorityView.prefs(settings)
+  prefs.zone, prefs.mine, prefs.hide = 992, true, true
+  prefs.collapsed = PriorityView.withCollapsed(prefs.collapsed, { "z:991", PriorityView.bossKey(992, "Warden of the Other Wing") }, true)
+  local merged = Night.merge(night(), Night.read(read_file(SPEC .. "fixtures/night-scoped.j.txt")), AT + 3600)
+  local db = Saved.roundTrip({ settings = settings, night = merged })
+  deep_eq(PriorityView.prefs(db.settings), { zone = 992, mine = true, hide = true, collapsed = { "z:991", "b:992|warden of the other wing" } })
+  deep_eq(db.night.zones, { { zoneId = 991, name = "Hollow Test Barrow" } })
+  -- the reloaded night (its lists are plain tables now) still gives the headings, and merges again
+  eq(PriorityView.rows(db.night, {}, {}).rows[1].title, "Hollow Test Barrow")
+  local again = Night.merge(db.night, Night.read(read_file(SPEC .. "fixtures/night-scoped.j.txt")), AT + 7200)
+  eq(again.zones[1].name, "Hollow Test Barrow")
 end)
