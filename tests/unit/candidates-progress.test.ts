@@ -54,6 +54,12 @@ describe('who has received a priority, with ids and notes', () => {
     assert.deepEqual(progress.received, [false, true, false, false])
     assert.equal(progress.next, 0)
   })
+  it('puts outside the list an award the lines do not take, by id: a second receipt and an old award under a name the roster no longer has', () => {
+    const awards = [{ ...award('Morrow', { recipientId: 'p-1' }), id: 'one' }, { ...award('Morrowind', { recipientId: 'p-1' }), id: 'two' }, { ...award('Morrow'), id: 'old' }, { ...award('Vex', { recipientId: 'p-3' }), id: 'vex' }]
+    const progress = listingProgress(list(), awards, undefined, who)
+    assert.deepEqual(progress.receipts.map((receipt) => receipt?.id), ['one', undefined, undefined])
+    assert.deepEqual(progress.outside.map((one) => one.id).sort(), ['old', 'two', 'vex'])
+  })
   it('a priority with names only still works exactly as before without a roster', () => {
     const plain = { id: 'pr2', item: 'x', rankedPlayers: ['Morrow', 'Vex'] }
     assert.deepEqual(listingProgress(plain, [award('vex', { priorityId: 'pr2', item: 'x' })]).received, [false, true])

@@ -67,6 +67,9 @@ export type ListingProgress<A extends Award = Award> = {
   next: number
   // At least one line, and none open: every character received, every note finished.
   complete: boolean
+  // The awards that count for the priority but that no line stands on, oldest first: an award to someone who is not listed, and a listed person's receipts
+  // beyond their listings (listed once, received twice: the second is here). A removed award is not here: it counts nowhere. LOOT-015 shows these under the list.
+  outside: A[]
 }
 
 // When an award was entered, in milliseconds: a Firestore timestamp, a number, or none (an award from before the Log, or one whose server time has not arrived yet).
@@ -91,7 +94,9 @@ export function listingProgress<A extends Award>(priority: LootPriority, awards:
   })
   const received = receipts.map((award) => award !== undefined)
   const open = lines.map((line, index) => (line.kind === 'note' ? !line.done : !received[index]))
-  return { received, receipts, next: open.indexOf(true), complete: lines.length > 0 && !open.includes(true) }
+  // What the lines did not take.
+  const outside = [...credits.values()].flat().sort(oldestFirst)
+  return { received, receipts, next: open.indexOf(true), complete: lines.length > 0 && !open.includes(true), outside }
 }
 
 export type RecipientChoice = { key: string; name: string; id?: string; listed: number; received: number }
