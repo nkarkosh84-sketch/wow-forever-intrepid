@@ -7,6 +7,7 @@ import { ItemTooltip } from '../../shared/ui/ItemTooltip'
 import { readLines, type Who } from '../../shared/game/candidates'
 import { classAccent } from '../../shared/game/classes'
 import { awardsForPriority, isRemovedAward, listingProgress, type PriorityLookup } from './completion'
+import { receivedText } from './alsoReceived'
 import { carriedLabel } from './carried'
 import { bossCollapseKey, dungeonCollapseKey } from './collapse'
 import { setGroupsClosed, useClosedGroups } from './collapsedGroups'
@@ -42,6 +43,7 @@ export function PriorityList({ priorities, awards, lookup, who, canEdit, canAwar
           const cls = who.classOf(line)
           return <li key={`${name}-${rank}`} className={[progress.received[rank] ? 'listing-received' : '', cls ? classAccent(cls) : ''].filter(Boolean).join(' ') || undefined}>{number}<span className="ranked-name">{name}</span>{line.id !== undefined && !who.known(line) && <span className="not-on-roster">not on the roster</span>}{progress.received[rank] && <span className="received-tag"><Check size={10} /> RECEIVED</span>}{open && progress.receipts[rank] && <button className="receipt-fix" onClick={() => onFixReceipt(priority, progress.receipts[rank]!)} disabled={busy} title="Fix this receipt: move it to someone else, or remove it if it was a mistake" aria-label={`Fix the receipt of ${priority.item} for ${name}`}><X size={11} /></button>}{rank === progress.next && <span className="top-pick">{rank === 0 ? 'TOP PICK' : 'NEXT UP'}</span>}{reorder}</li>
         })}</ol> : <div className="unranked">Needs players{canEdit && <>: use Assign players to add them in order.</>}</div>}
+        {progress.outside.length > 0 && <p className="also-received">Also received outside the list: {receivedText(progress.outside, who)}</p>}
       </div>
       {canEdit && <div className="priority-actions">{recentAward && <span className="awarded-tag"><Check size={13} /> Last awarded {new Date(`${recentAward.awardedAt}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>}{!priority.rankedPlayers.length && <button className="button button-secondary" onClick={() => onEdit(priority)} disabled={busy}>Assign players</button>}{canAward && <button className="button button-award" onClick={() => onAward(priority)} disabled={busy || !priority.rankedPlayers.length}><Check size={14} /> Award loot</button>}<button className="button button-secondary" onClick={() => onEdit(priority)} disabled={busy} title="Edit this priority: the item, the players and the council note" aria-label={`Edit priority for ${priority.item}`}><Pencil size={14} /> Edit Prio</button></div>}
     </article>
