@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { awardState, enteredTime, howDecided, moreLabel, newestFirst, placeOf, RECENT_STEP, recentAwards, recentPage } from '../../src/features/loot/recentAwards.ts'
+import { awardState, decisionLabel, enteredTime, howDecided, moreLabel, newestFirst, nightOf, placeOf, RECENT_STEP, recentAwards, recentPage } from '../../src/features/loot/recentAwards.ts'
 
 // Every name here is invented: this repository is public.
 type Award = { id: string; item: string; awardedAt: string; createdAt?: unknown; phaseNo?: number; priorityId?: string; decision?: string; status?: string; rev?: number; createdBy?: string }
@@ -119,6 +119,23 @@ describe('what a row says', () => {
     assert.equal(howDecided({ decision: 'other' }), 'Other')
     assert.equal(howDecided({ priorityId: '' }), 'Not noted')
     assert.equal(howDecided({ decision: 'coin flip' }), 'Not noted')
+  })
+  it('names how a manual award was decided, and nothing for one that does not say', () => {
+    assert.equal(decisionLabel('roll'), 'Roll')
+    assert.equal(decisionLabel('council'), 'Council')
+    assert.equal(decisionLabel('other'), 'Other')
+    assert.equal(decisionLabel(undefined), undefined)
+    assert.equal(decisionLabel('coin flip'), undefined)
+  })
+  it('says the raid night as a short date, with the year only when it is not this year', () => {
+    const today = new Date('2026-12-01T12:00:00')
+    const short = (day: string, year?: 'numeric') => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(year ? { year } : {}) })
+    assert.equal(nightOf('2026-11-28', today), short('2026-11-28'))
+    assert.ok(!nightOf('2026-11-28', today).includes('2026'))
+    assert.equal(nightOf('2025-11-28', today), short('2025-11-28', 'numeric'))
+    assert.ok(nightOf('2025-11-28', today).includes('2025'))
+    assert.equal(nightOf('', today), 'No date')
+    assert.equal(nightOf('someday', today), 'someday')
   })
   it('says where it dropped, as the dungeon and the boss', () => {
     assert.equal(placeOf('Barrow Deeps · Gravewarden Ulm'), 'Barrow Deeps, Gravewarden Ulm')
