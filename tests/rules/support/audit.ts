@@ -2,7 +2,7 @@
 // together with an audit entry for it. Everything is honest unless a test overrides a field, so a test can break
 // exactly one thing and see what the rules do. See audit.test.ts and audit-details.test.ts.
 import { deleteField, serverTimestamp, setDoc, writeBatch, type DocumentData, type Firestore, type WriteBatch } from 'firebase/firestore'
-import { PLAYER_1, PLAYER_2, PLAYER_3, PRIORITY_ID, UID, awardDoc, displayNameOf, priorityDoc, rosterDoc } from './fixtures.ts'
+import { PLAYER_1, PLAYER_2, PLAYER_3, PRIORITY_ID, UID, awardDoc, displayNameOf, priorityDoc, rosterDoc, type SignedInPersona } from './fixtures.ts'
 import { asAdmin, guildDoc, stored } from './harness.ts'
 
 export const AWARD = 'award-1' // seeded without any of the new fields, like every award written before this change
@@ -20,8 +20,8 @@ export function describeChange(current: DocumentData | undefined, changes: Docum
   return { changed: keys, before: Object.fromEntries(keys.map((key) => [key, current?.[key] ?? null])), after: changes }
 }
 
-/** An audit entry as `who` would write it. Everything is valid unless a test overrides a field. */
-export function entry(who: Staff, type: TargetType, id: string, rev: number, overrides: DocumentData = {}): DocumentData {
+/** An audit entry as `who` would write it (anyone signed in, so a test can show that the role check alone refuses a non-leader). Everything is valid unless a test overrides a field. */
+export function entry(who: SignedInPersona, type: TargetType, id: string, rev: number, overrides: DocumentData = {}): DocumentData {
   return { at: serverTimestamp(), by: UID[who], byName: displayNameOf(UID[who]), targetType: type, targetId: id, rev, action: 'edit', item: 'Test Sword', changed: [], ...overrides }
 }
 
@@ -82,10 +82,10 @@ export const manualAwardDoc = (overrides: DocumentData = {}): DocumentData => ({
   item: 'Test Sword', encounter: 'Test Boss', recipient: rosterDoc(2).name, recipientId: PLAYER_2, awardedAt: '2026-12-09', awardNote: '', decision: 'roll', phaseNo: 0, ...overrides,
 })
 
-/** Create a manual award at revision 1 with its create entry. Honest unless a test overrides a part, or leaves the entry out. */
+/** Create a manual award at revision 1 with its create entry, signed by `who` (anyone signed in). Honest unless a test overrides a part, or leaves the entry out. */
 export function createManualAward(
   db: Firestore,
-  who: Staff,
+  who: SignedInPersona,
   { id = MANUAL, fields = manualAwardDoc(), award = {}, audit = {}, entryKey, skipEntry = false }: { id?: string; fields?: DocumentData; award?: DocumentData; audit?: DocumentData; entryKey?: string; skipEntry?: boolean } = {},
 ) {
   const batch = writeBatch(db)

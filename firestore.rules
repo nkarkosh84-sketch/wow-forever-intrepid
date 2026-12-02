@@ -453,11 +453,15 @@ service cloud.firestore {
     // It carries no priorityId and no snapshot, so nothing pretends that a candidate order existed. The recipient is a roster
     // character, by id, and the recipient name is the one the roster has now (a later rename does not rewrite the award).
     // `decision` says how it was decided and `phaseNo` is the loot phase it belongs to (see validPhaseHistory). awardedAt is the raid date and is kept apart from createdAt, the time of entry. The
-    // audit entry (type 'award', revision 1) has to be written in the same batch; its own rule ties it back to this document.
+    // audit entry (type 'award', revision 1) has to be written in the same batch; its own rule ties it back to this document. An imported award (LOOT-005)
+    // is a manual award that also says where it came from (validAwardSource). It may also be saved into a finished phase, for a raid night uploaded after
+    // the next phase started (award-import.md section 9 item 4, decided by the loot owner on 2026-10-19); its entry lists `sourceKind`, so the Log says it
+    // was imported. Any other award is recorded in the current phase only.
     function validManualAward(guildId, awardId) {
       let data = request.resource.data;
+      let current = currentPhaseNo(guildId);
       return rosterDependencyWritesAllowed(guildId)
-        && data.keys().hasOnly(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId'])
         && data.keys().hasAll(['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt'])
         && data.rev is int && data.rev == 1
         && data.createdBy == request.auth.uid
@@ -471,8 +475,39 @@ service cloud.firestore {
         && data.awardNote is string && data.awardNote.size() <= 500
         && data.decision in ['roll', 'council', 'other']
         && validPhaseNo(data.phaseNo)
-        && data.phaseNo == currentPhaseNo(guildId)
+        && data.phaseNo <= current
+        && (data.phaseNo == current || 'sourceKind' in data)
+        && validAwardSource(data, awardId)
         && writtenNow(auditEntryPath(guildId, 'award', awardId, 1));
+    }
+
+    // Where an imported award came from (LOOT-005, docs/design/award-import.md sections 4 and 6). `sourceKind` is the spreadsheet ('sheet') or the loot
+    // master's addon ('addon'), and `sourceId` is the row's source id, which is also the award's document id: a second import of the same row meets the
+    // award that is there, and a write to an existing award is an edit, which needs the next revision and an entry of its own, so it is refused. The two
+    // come together, and the id starts with the kind ('sheet-' or 'addon-') and fits an entry's targetId (100 characters). `recordedBy`, the leader who
+    // wrote a spreadsheet row (up to 60 characters), is for a spreadsheet row only. `sourceRev`, the revision of the addon's copy (a whole number of 1 or
+    // more, always there), and `sourcePriority`, the priority the addon names (reference text that never marks a line), are for an addon row only.
+    // `itemId`, the item's Wowhead id, may come with any manual award. None of them can be changed afterwards except `sourceRev` (validAwardEdit).
+    function validAwardSource(data, awardId) {
+      return (!('itemId' in data) || validGameId(data.itemId))
+        && ('sourceKind' in data
+          ? data.get('sourceId', null) == awardId
+            && (data.sourceKind == 'sheet'
+              ? awardId.matches('^sheet-[A-Za-z0-9_-]{1,94}$')
+                && !('sourceRev' in data)
+                && !('sourcePriority' in data)
+                && (!('recordedBy' in data) || (data.recordedBy is string && data.recordedBy.size() <= 60))
+              : data.sourceKind == 'addon'
+                && awardId.matches('^addon-[A-Za-z0-9_-]{1,94}$')
+                && !('recordedBy' in data)
+                && validSourceRev(data.get('sourceRev', null))
+                && (!('sourcePriority' in data) || (data.sourcePriority is string && data.sourcePriority.size() <= 120)))
+          : !('sourceId' in data) && !('sourceRev' in data) && !('sourcePriority' in data) && !('recordedBy' in data));
+    }
+
+    // The revision of an addon award's copy (docs/spec/exchange-v0.md section 6.1): a whole number of 1 or more.
+    function validSourceRev(value) {
+      return value is int && value >= 1;
     }
 
     // Audit log. A change to an award is accepted only together with its audit entry, written in the same batch;
@@ -488,13 +523,15 @@ service cloud.firestore {
       return (field in after) == (field in before) && after.get(field, null) == before.get(field, null);
     }
 
+    // Where an imported award came from never changes (validAwardSource), except `sourceRev` on an addon award: it rises when an import takes a later copy
+    // of the award, or keeps the app's version over one (award-import.md, Conflicts). It is never added to an award that has none, taken away or lowered.
     function validAwardEdit(guildId, awardId) {
       let before = resource.data;
       let after = request.resource.data;
       let rev = before.get('rev', 0) + 1;
       let entryPath = auditEntryPath(guildId, 'award', awardId, rev);
       return rosterDependencyWritesAllowed(guildId)
-        && after.keys().hasOnly(['priorityId', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt', 'status', 'removedReason'])
+        && after.keys().hasOnly(['priorityId', 'item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'awardNote', 'decision', 'phaseNo', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt', 'status', 'removedReason', 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId'])
         && before.get('rev', 0) is int
         && after.rev is int
         && after.rev == rev
@@ -507,6 +544,12 @@ service cloud.firestore {
         && unchanged(before, after, 'councilNoteSnapshot')
         && unchanged(before, after, 'createdBy')
         && unchanged(before, after, 'createdAt')
+        && unchanged(before, after, 'sourceKind')
+        && unchanged(before, after, 'sourceId')
+        && unchanged(before, after, 'sourcePriority')
+        && unchanged(before, after, 'recordedBy')
+        && unchanged(before, after, 'itemId')
+        && (unchanged(before, after, 'sourceRev') || ('sourceRev' in before && validSourceRev(after.get('sourceRev', null)) && after.sourceRev > before.sourceRev))
         && after.updatedBy == request.auth.uid
         && after.updatedAt == request.time
         && after.item is string && after.item.size() >= 1 && after.item.size() <= 120
@@ -635,11 +678,24 @@ service cloud.firestore {
         && (!('removed' in changed) || (before.get('removed', null) == oldDoc.get('removed', null) && after.get('removed', null) == newDoc.get('removed', null)));
     }
 
-    // The award fields of an entry, written out like the table fields (the entry's lists looked up once) so that the widest entry, a new award from a priority
-    // with its recipient id and snapshot ids, stays inside the 1000 expressions a request may use. A function call per field (auditFieldLogged) went over
-    // it. Headroom, measured by padding auditDescribesChange with `&& (true == true)`: the widest creature, award and priority entries still pass with 16
-    // of those (about 60 expressions) and fail with 20, so a new field or check here must re-run the widest tests in roster-ids.test.ts, loot-tables.test.ts
-    // and batch-budget.test.ts.
+    // The entry of a new award. A created document had nothing, and auditDescribesChange has already checked that `changed` is exactly the fields the award
+    // has and that `before` and `after` hold no other field. So the entry tells the truth when `after` holds every listed field with the value the award has,
+    // and `before` gives none of them a value: three checks that cost the same for 8 fields or 20. The check per field (awardFieldsLogged) left the widest new
+    // award from a priority 12 paddings of room (see below) and an imported award with its 13 fields none (LOOT-005); with this one both pass with 64.
+    function awardCreateLogged(data, newDoc) {
+      let after = data.get('after', {});
+      return after.size() == data.changed.size()
+        && after.diff(newDoc).changedKeys().size() == 0
+        && data.get('before', {}).values().hasOnly([null]);
+    }
+
+    // The award fields of an entry that changes an award, written out like the table fields (the entry's lists looked up once) to stay inside the 1000
+    // expressions a request may use: a function call per field (auditFieldLogged) went over it. A new award is checked by awardCreateLogged instead.
+    // Headroom, measured by padding auditDescribesChange with `&& (true == true)` (2026-11-28): the widest edit, an imported addon award changed in all
+    // 8 fields an edit can change with a reason of 300 characters, passes with 16 of those and fails with 20, so a new field or check here must re-run the
+    // widest tests in award-import.test.ts, roster-ids.test.ts, loot-tables.test.ts and batch-budget.test.ts. Where an imported award came from never
+    // changes except its addon revision (validAwardEdit refuses an edit that touches the others), so `sourceRev` is the only import field an edit's entry
+    // can list, and the only one with a line here: a line for each of the other five cost the widest edit 8 paddings.
     function awardFieldsLogged(data, oldDoc, newDoc) {
       let changed = data.changed;
       let before = data.get('before', {});
@@ -657,7 +713,8 @@ service cloud.firestore {
         && (!('priorityId' in changed) || (before.get('priorityId', null) == oldDoc.get('priorityId', null) && after.get('priorityId', null) == newDoc.get('priorityId', null)))
         && (!('prioritySnapshot' in changed) || (before.get('prioritySnapshot', null) == oldDoc.get('prioritySnapshot', null) && after.get('prioritySnapshot', null) == newDoc.get('prioritySnapshot', null)))
         && (!('prioritySnapshotIds' in changed) || (before.get('prioritySnapshotIds', null) == oldDoc.get('prioritySnapshotIds', null) && after.get('prioritySnapshotIds', null) == newDoc.get('prioritySnapshotIds', null)))
-        && (!('councilNoteSnapshot' in changed) || (before.get('councilNoteSnapshot', null) == oldDoc.get('councilNoteSnapshot', null) && after.get('councilNoteSnapshot', null) == newDoc.get('councilNoteSnapshot', null)));
+        && (!('councilNoteSnapshot' in changed) || (before.get('councilNoteSnapshot', null) == oldDoc.get('councilNoteSnapshot', null) && after.get('councilNoteSnapshot', null) == newDoc.get('councilNoteSnapshot', null)))
+        && (!('sourceRev' in changed) || (before.get('sourceRev', null) == oldDoc.get('sourceRev', null) && after.get('sourceRev', null) == newDoc.get('sourceRev', null)));
     }
 
     // The priority fields of an entry, the same way.
@@ -695,7 +752,7 @@ service cloud.firestore {
       let fields = raid
         ? ['name', 'date', 'time', 'size', 'description', 'zones', 'status', 'cancelReason', 'startsAt']
         : award
-          ? ['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'status', 'removedReason', 'priorityId', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot']
+          ? ['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'status', 'removedReason', 'priorityId', 'prioritySnapshot', 'prioritySnapshotIds', 'councilNoteSnapshot', 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId']
           : table
             ? ['type', 'zoneId', 'key', 'phaseNo', 'name', 'kind', 'players', 'npcId', 'order', 'itemIds', 'hiddenItemIds', 'removed']
             : ['item', 'encounter', 'rankedPlayers', 'rankedIds', 'councilNote', 'itemId', 'zoneId', 'npcId', 'phaseNo', 'carriedFrom', 'hidden'];
@@ -718,7 +775,7 @@ service cloud.firestore {
             && auditFieldLogged(data, oldDoc, newDoc, 'startsAt')
             && (data.action == 'complete') == (newDoc.get('status', 'scheduled') == 'complete' && oldDoc.get('status', 'scheduled') != 'complete')
           : award
-            ? awardFieldsLogged(data, oldDoc, newDoc)
+            ? (data.action == 'create' ? awardCreateLogged(data, newDoc) : awardFieldsLogged(data, oldDoc, newDoc))
             : table
               ? tableFieldsLogged(data, oldDoc, newDoc)
               : priorityFieldsLogged(data, oldDoc, newDoc))

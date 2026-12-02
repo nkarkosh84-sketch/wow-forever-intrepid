@@ -143,6 +143,23 @@ describe('describeEntry', () => {
     assert.equal(showValue('decision', 'council', phaseName), 'Council')
     assert.equal(showValue('decision', '', phaseName), '(empty)')
   })
+  it('says an imported award came from the spreadsheet, who uploaded it, when it was decided and who wrote the row (LOOT-005)', () => {
+    const changed = ['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'sourceKind', 'sourceId', 'recordedBy', 'itemId']
+    const after = { item: 'Example Helm', encounter: 'Example Keep \u00b7 First Boss', recipient: 'Jorren', recipientId: 'p-jorren', awardedAt: '2026-12-09', awardNote: '', decision: 'roll', phaseNo: 0, sourceKind: 'sheet', sourceId: 'sheet-0123456789abcdef0123-1', recordedBy: 'Mirelle Dunmore', itemId: 900001 }
+    const { title, details } = describeEntry(entry({ targetType: 'award', action: 'create', item: 'Example Helm', byName: 'Garrick Vole', changed, after }), phaseName)
+    assert.equal(title, 'Awarded \u201cExample Helm\u201d to Jorren')
+    assert.deepEqual(details, ['Imported from the spreadsheet by Garrick Vole \u00b7 decided 2026-12-09 \u00b7 recorded by Mirelle Dunmore', 'Dungeon and boss: Example Keep \u00b7 First Boss', 'Award date: 2026-12-09', 'Award note: (empty)', 'Decision: Roll', 'Phase: Launch', 'Item id: 900001'])
+  })
+  it('keeps the priority an addon row named, and leaves out its source id and revision', () => {
+    const changed = ['item', 'recipient', 'awardedAt', 'decision', 'phaseNo', 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority']
+    const after = { item: 'Example Band', recipient: 'Mirelle', awardedAt: '2026-12-09', decision: 'council', phaseNo: 1, sourceKind: 'addon', sourceId: 'addon-s-1', sourceRev: 3, sourcePriority: 'Example Band list' }
+    const { details } = describeEntry(entry({ targetType: 'award', action: 'create', item: 'Example Band', byName: 'Jorren Ashvale', changed, after }), phaseName)
+    assert.deepEqual(details, ['Imported from the addon by Jorren Ashvale \u00b7 decided 2026-12-09', 'Award date: 2026-12-09', 'Decision: Council', 'Phase: Second', 'Priority in the addon: Example Band list'])
+  })
+  it('names a raised addon revision in an edit', () => {
+    const { details } = describeEntry(entry({ targetType: 'award', action: 'edit', changed: ['sourceRev'], before: { sourceRev: 1 }, after: { sourceRev: 2 }, reason: "Kept the app's version over an import" }), phaseName)
+    assert.deepEqual(details, ['Addon revision: 1 \u2192 2', "Reason: Kept the app's version over an import"])
+  })
   it('reads a dungeon recorded with no boss ("Dungeon \u00b7") as the dungeon, and leaves a dungeon and boss alone', () => {
     assert.equal(showValue('encounter', 'Test Hall \u00b7', phaseName), 'Test Hall')
     assert.equal(showValue('encounter', 'Test Hall \u00b7 ', phaseName), 'Test Hall')

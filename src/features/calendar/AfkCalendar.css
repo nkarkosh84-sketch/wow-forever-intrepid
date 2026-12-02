@@ -126,3 +126,9 @@ button.afk-calendar-entry:disabled { opacity: .5; cursor: not-allowed; }
   .afk-calendar-sidebar { grid-template-columns: minmax(0, 1fr); }
   .afk-month-heading h3 { font-size: 12px; }
 }
+
+/* RAID-021: a started raid's date and time are shown but cannot change. */
+.modal-form input[type='date'][readonly] { opacity: .6; cursor: not-allowed; }
+.modal-form .time-picker-column button:disabled { cursor: not-allowed; }
+.modal-form .time-picker-column button:disabled:not(.selected) { opacity: .45; }
+.modal-form .time-picker-column button:disabled:not(.selected):hover { background: none; }

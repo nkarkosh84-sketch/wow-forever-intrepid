@@ -84,6 +84,14 @@ export function normalizeAward(id: string, data: RawDoc): AwardRecord | null {
   if (data.removedReason !== undefined && !isText(data.removedReason)) delete award.removedReason
   if (data.decision !== undefined && data.decision !== 'roll' && data.decision !== 'council' && data.decision !== 'other') delete award.decision
   if (data.createdBy !== undefined && !isText(data.createdBy)) delete award.createdBy
+  // The import fields (LOOT-005): sourceKind is 'sheet' or 'addon', sourceId, sourcePriority and recordedBy are text, sourceRev and itemId are whole
+  // numbers of 1 or more; anything else is taken away, so an award never reads as imported by accident.
+  if (data.sourceKind !== undefined && data.sourceKind !== 'sheet' && data.sourceKind !== 'addon') delete award.sourceKind
+  for (const key of ['sourceId', 'sourcePriority', 'recordedBy'] as const) if (data[key] !== undefined && !isText(data[key])) delete award[key]
+  for (const key of ['sourceRev', 'itemId'] as const) {
+    const value = data[key]
+    if (value !== undefined && !(typeof value === 'number' && Number.isInteger(value) && value > 0)) delete award[key]
+  }
   return award
 }
 

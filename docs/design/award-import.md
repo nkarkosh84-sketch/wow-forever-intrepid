@@ -1,6 +1,6 @@
 # Design: importing awards (LOOT-005)
 
-Status: design for review, 2026-10-30. Nothing is built. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
+Status: design for review, 2026-10-30. Update 2026-11-28: the spreadsheet importer and the section 9 rules (items 1 to 7) are built locally on `feat/award-import`, not in a PR yet; the addon's awards string is not. Open question 1 still awaits the maintainer, so the columns, `recordedBy` and saving into a finished phase are each built to be dropped. Built differently from section 4: Recently recorded and Fix receipt name the uploader only when the viewer knows the name (their own import, or a Guild Leader); the Log always does. The proposals in GitHub issue #165 were approved by the maintainer ("As proposed", 2026-10-27). The loot owner approved the spreadsheet columns on 2026-10-30; the maintainer's approval of them is pending. The importer itself is planned for 2026-12-22. This document doesn't change any code or rules: section 9 lists the rules changes a later importer needs. Updated 2026-11-12 (#193): the addon's format moved into this repository, and a row that differs from an award already imported is a [Conflict](#conflicts) the uploader resolves, at the loot owner's request.
 
 ## Why
 
@@ -47,7 +47,7 @@ One row per item handed out. If two copies go to one person, that's two rows. Th
 
 **Reading the text.**
 - **Two ways in.** Text copied from Google Sheets or Excel arrives tab-separated; a downloaded `.csv` is comma-separated. The reader tells them apart from the header line.
-- **Quoting and encoding.** Quoted fields follow RFC 4180: a comma, a tab or a line break inside quotes is text, and `""` is one quote. A UTF-8 byte order mark is dropped.
+- **Quoting and encoding.** Quoted fields follow RFC 4180: a comma, a tab or a line break inside quotes is text, and `""` is one quote. A UTF-8 byte order mark is dropped. A picked file must be UTF-8; any other encoding (Excel's plain "CSV (Comma delimited)" on Windows) is refused with "Save the sheet as CSV UTF-8 and pick it again."
 - **Headers.** They match ignoring case and surrounding spaces. A missing required column, an unknown column or a repeated column refuses the whole import and names the columns. Blank rows are ignored.
 - **Spaces.** Leading and trailing spaces are trimmed from every cell.
 
@@ -112,7 +112,7 @@ This differs from the addon draft (`exchange-v0` section 6.3), which fills the s
   - ***n* counts copies:** it counts the identical keys up to and including this row in the same paste or file (1, 2, …). Two real copies to one person on one night, written as two rows, get `-1` and `-2`.
   - **The same sheet uploaded again** gives the same ids, so every row shows as already imported.
   - **Note, Decided by and Recorded by aren't in the key**, so editing them after an import doesn't make a new award. A changed note or Decided by shows as a Conflict, and the uploader picks which version to keep ([Conflicts](#conflicts)). Recorded by is shown, never compared.
-  - **Uploading only part of a sheet** can give a second copy *n* = 1. It then shows "already imported", and the leader can choose "It's another copy", which saves it with the next free *n*.
+  - **Uploading only part of a sheet** can give a second copy *n* = 1. It then shows "already imported", or a Conflict when its Decided by or note differs from the first copy's, and the leader can choose "It's another copy", which saves it with the next free *n*.
 
 **The existing look-alike test** (`possibleDuplicate` in `manualAward.ts`) still runs on every row that has no id match: same character, same item name, raid dates within one day, not removed. It only warns, because two copies of an item can truly drop to one person on one night.
 
@@ -217,7 +217,7 @@ A row **conflicts** when the app already has an award with its source id, and th
 None of these are made here. Each needs its own commit and rules tests when the importer is built.
 
 1. **New award fields:** `sourceKind`, `sourceId`, `sourceRev` (addon awards only), `sourcePriority`, `recordedBy` and `itemId`, all optional for a manual award. When `sourceId` is present, the document id must equal it, and it starts with `sheet-` or `addon-`.
-2. **The Log entry's field list grows.** It lists the manual award's 8 fields plus the import fields it has, at most 14. That's inside the cap of 20 changed fields per entry (`validAuditEntry` in `firestore.rules`).
+2. **The Log entry's field list grows.** It lists the manual award's 8 fields plus the import fields it has, at most 13 (12 for a spreadsheet row). That's inside the cap of 20 changed fields per entry (`validAuditEntry` in `firestore.rules`).
 3. **Expression headroom.** A request may use 1,000 expressions, and the widest award entry has about 60 to spare (the comment above the award fields in `firestore.rules`). The new fields must re-run the widest tests in `roster-ids.test.ts`, `loot-tables.test.ts` and `batch-budget.test.ts`.
 4. **Saving into a finished phase.** Today an award's `phaseNo` must be the current phase. The loot owner decided on 2026-10-19 that imports may go into a finished phase. Proposal: an award with a `sourceKind` may name any phase up to the current one, and its Log entry says it was imported.
 5. **A rules test pins that a second import of a row is refused.** That's an update to an existing document, not a create.

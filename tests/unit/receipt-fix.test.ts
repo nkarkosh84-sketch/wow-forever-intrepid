@@ -64,4 +64,9 @@ describe('what the entry of a fix lists', () => {
   it('never lists the snapshot, the item or the stamps', () => {
     assert.equal(describeEdit(current, { prioritySnapshot: ['x'], councilNoteSnapshot: 'y', item: 'Other', encounter: 'Z', rev: 9 }, awardEditFields), null)
   })
+  it('lists an addon award\'s new revision, and never where it came from (LOOT-005)', () => {
+    const imported = { ...current, sourceKind: 'addon', sourceId: 'addon-s-1', sourceRev: 1796866530, sourcePriority: 'pr-1', itemId: 900001 }
+    assert.deepEqual(describeEdit(imported, { sourceRev: 1796866600 }, awardEditFields), { changed: ['sourceRev'], before: { sourceRev: 1796866530 }, after: { sourceRev: 1796866600 } })
+    assert.equal(describeEdit(imported, { sourceKind: 'sheet', sourceId: 'sheet-x-1', sourcePriority: 'pr-2', recordedBy: 'Garrick Vole', itemId: 1 }, awardEditFields), null)
+  })
 })

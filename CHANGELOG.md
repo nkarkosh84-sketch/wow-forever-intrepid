@@ -6,8 +6,15 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
-- **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss.
-- **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each.
+## 2026-12-01 - b3c51e6
+
+Refresh open tabs to load the update.
+
+- **Raid Calendar:** once a raid has started, **Edit Raid** shows its date and time but no longer lets leaders change them, so its starting roster stays as it was. To postpone a raid that has started, cancel it and add a new one.
+- Guild and Raid Leaders can press **Import awards** on Loot priorities to bring a night's awards in from the loot spreadsheet, pasted or as a .csv file. A preview flags errors, duplicates and changes, and nothing is saved until you confirm.
+- An imported award says in the Log who uploaded it, the raid night it was decided and who wrote the row. Recently recorded and Fix receipt say the same, but name the uploader only if it was you or you are a Guild Leader.
+
+Verified production deployment of #233 and the spreadsheet portion of #234. Firestore rules were deployed and matched source before Hosting; both Hosting domains matched built HTML/JS/CSS. Required indexes were READY and all 23 existing Functions were ACTIVE; Functions, indexes and Storage rules were unchanged and not redeployed. Build and lint passed, as did 1,733 unit and 2,740 isolated emulator rules/server tests. Local emulator UI checks covered import preview, character selection, confirmation counts, hiding import in VIEW AS, and the started-raid date/time lock without saving changes. Authenticated production imports and raid edits were not exercised. The addon award importer remains outstanding under LOOT-005. Discord publication was not performed.
 
 ## 2026-11-30 - 076d824
 
@@ -23,8 +30,12 @@ Verified production deployment of #225 and #230. Required indexes were READY, al
 Refresh open tabs to load the update.
 
 - Guild Leaders can confirm removal of a roster character and review a deletion history. Deletion is blocked by protected references or unresolved legacy name-only loot; linked accounts keep their access and a removed main's alts become standalone. Failed deletion notices appear in a separate red-tinted box. (MEMBER-013)
+- **Loot priorities:** click a dungeon or boss name to collapse or expand it, or use **Collapse all** and **Expand all**. This browser remembers what you closed; nobody else sees it. Searching, or filtering by encounter, slot or player, shows every match, even under a closed boss. (UX-012)
+- **Copy for addon:** characters who share a name and have no surname get one warning with how many there are, instead of one each. (ADDON-002)
 
 Verified production deployment. Source PR: #227. Required indexes were READY before the staged rules and Functions rollout; all 19 Functions were verified ACTIVE, and both Hosting domains matched built HTML/JS/CSS. Both new callables refused unauthenticated requests. Local browser checks covered deletion, refusal, unlinking, alt detachment and history; authenticated production deletion and legacy-data feasibility were not exercised. No production character was deleted for testing. Discord publication was not performed.
+
+Correction (2026-12-01): the Loot priorities and Copy for addon bullets were added to this entry. Their PRs, #218 and #219, merged before 800e847 and shipped in this deployment, but were listed under Unreleased until now.
 
 ## 2026-11-29 - 72a4227
 

@@ -1,0 +1,86 @@
+/* Import awards (AwardImportModal, LOOT-005). The paste step is the same .modal-form as Record loot; the preview and the result are one list, laid out
+   like Recently recorded's, with a tag per row in the colors the other loot dialogs use. */
+.modal:has(.award-import) { width: min(100%, 760px); }
+.award-import { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--dialog-gap); padding-top: var(--dialog-top); }
+.award-import .award-import-input { padding-top: 0; }
+.award-import-input textarea { min-height: 150px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10px; white-space: pre; }
+.import-intro { margin: 0; color: #526158; font-size: 11px; line-height: 1.45; }
+.import-columns { margin: 0; color: #626e7b; font-size: 10px; line-height: 1.45; }
+.import-problems { margin: 0; padding: 8px 10px 8px 26px; border-left: 3px solid #c0614b; border-radius: 0 var(--card-radius) var(--card-radius) 0; color: #8a3b2c; background: #fbeeea; font-size: 11px; line-height: 1.45; }
+.award-import .modal-actions { flex-wrap: wrap; }
+
+.import-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-left: 3px solid #8a6fc0; border-radius: 0 var(--card-radius) var(--card-radius) 0; color: #4a3a6e; background: #f3effa; font-size: 11px; font-weight: 700; }
+.import-bulk .button { min-height: 30px; }
+.import-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.import-list { margin: 0; padding: 0; list-style: none; border: 1px solid #e3e8e0; border-radius: var(--card-radius); overflow: hidden; }
+.import-row { display: grid; gap: 3px; min-width: 0; padding: 7px 10px; border-bottom: 1px solid #edf0eb; border-left: 3px solid #b7c9dc; background: #fff; overflow-wrap: anywhere; }
+.import-row:last-child { border-bottom: 0; }
+.import-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 11.5px; line-height: 1.4; }
+.import-tick { width: 16px; height: 16px; margin: 0; }
+.import-tick-none { width: 16px; flex: none; }
+.import-tag { padding: 0 6px; border-radius: 9px; color: #4a6075; background: #eef3f8; font-size: 8.5px; font-weight: 700; letter-spacing: .04em; line-height: 15px; text-transform: uppercase; white-space: nowrap; }
+.import-rowno { color: #626e7b; font-size: 10px; white-space: nowrap; }
+.import-item { color: #29372f; font-weight: 700; }
+.import-who { color: #3e5368; }
+.import-typed { color: #626e7b; }
+.import-facts { padding-left: 24px; color: #626e7b; font-size: 10px; line-height: 1.4; }
+.import-reason { padding-left: 24px; color: #6a4a10; font-size: 10px; font-weight: 600; line-height: 1.4; }
+.import-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 24px; color: #526158; font-size: 10px; font-weight: 700; }
+.import-pick select { min-height: 32px; max-width: 100%; padding: 4px 8px; border: 1px solid #dfe6dc; border-radius: 4px; color: #34463a; background: #fff; font: inherit; font-size: 11px; font-weight: 400; }
+.import-choice { justify-self: start; margin-left: 24px; }
+.import-choice .segment { min-height: 30px; }
+.import-link { justify-self: start; margin-left: 24px; padding: 2px 0; border: 0; color: #2f6a8f; background: none; font: inherit; font-size: 10px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.import-link:disabled { cursor: default; opacity: .6; }
+.import-versions { display: grid; gap: 6px; margin-left: 24px; }
+.import-diff { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10.5px; }
+.import-diff th, .import-diff td { padding: 4px 6px; border: 1px solid #e6ebe3; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.import-diff thead th { color: #626e7b; background: #f7f9f5; font-size: 9px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.import-diff tbody th { width: 22%; color: #526158; font-weight: 700; }
+.import-diff-pick { display: flex; align-items: flex-start; gap: 5px; cursor: pointer; }
+.import-diff-pick input { flex: none; margin: 2px 0 0; }
+.import-answer { display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; margin: 0; padding: 0; border: 0; color: #34463a; font-size: 11px; }
+.import-answer label { display: flex; align-items: center; gap: 5px; min-height: 28px; cursor: pointer; }
+.import-confirm { display: grid; gap: 6px; padding: 10px 12px; border-left: 3px solid #2f6a8f; border-radius: 0 var(--card-radius) var(--card-radius) 0; color: #24435a; background: #eef5fa; font-size: 11px; line-height: 1.45; }
+.import-confirm p { margin: 0; }
+
+/* A tag and a left edge per category: new is green, a row to look at is amber, a conflict is violet, an error is red, a row that will not be saved is gray. */
+.import-new { border-left-color: #4f9a6c; }
+.import-new .import-tag, .import-result-saved .import-tag, .import-result-changed .import-tag { color: #2f6b47; background: #e7f4ec; }
+.import-possible-duplicate, .import-unmatched { border-left-color: #d29b2d; }
+.import-possible-duplicate .import-tag, .import-unmatched .import-tag, .import-result-already .import-tag { color: #6a4a10; background: #fbf3df; }
+.import-conflict { border-left-color: #8a6fc0; }
+.import-conflict .import-tag { color: #4a3a6e; background: #f3effa; }
+.import-error, .import-result-refused { border-left-color: #c0614b; }
+.import-error .import-tag, .import-result-refused .import-tag { color: #8a3b2c; background: #fbeeea; }
+.import-error .import-reason, .import-result-refused .import-reason { color: #8a3b2c; }
+.import-skipped, .import-duplicate, .import-result-skipped, .import-result-kept { border-left-color: #c9cfd6; background: #fafaf9; }
+.import-result-saved, .import-result-changed { border-left-color: #4f9a6c; }
+.import-result-already { border-left-color: #d29b2d; }
+.import-result-skipped .import-reason, .import-result-kept .import-reason, .import-skipped .import-reason, .import-duplicate .import-reason { color: #626e7b; font-weight: 400; }
+
+@media (max-width: 600px) {
+  .import-facts, .import-reason { padding-left: 0; }
+  .import-pick, .import-choice, .import-link, .import-versions { margin-left: 0; }
+  .award-import .modal-actions .button { flex: 1 1 auto; }
+}
+
+:root[data-theme='dark'] .import-intro, :root[data-theme='dark'] .import-pick, :root[data-theme='dark'] .import-answer { color: #bfccd9; }
+:root[data-theme='dark'] .import-columns, :root[data-theme='dark'] .import-rowno, :root[data-theme='dark'] .import-facts, :root[data-theme='dark'] .import-typed { color: #9fb0c3; }
+:root[data-theme='dark'] .import-problems, :root[data-theme='dark'] .import-error .import-tag, :root[data-theme='dark'] .import-result-refused .import-tag { color: #f0a090; background: #3a2422; }
+:root[data-theme='dark'] .import-error .import-reason, :root[data-theme='dark'] .import-result-refused .import-reason { color: #f0a090; }
+:root[data-theme='dark'] .import-list { border-color: #33465c; }
+:root[data-theme='dark'] .import-row { border-bottom-color: #2a3b4f; background: #182536; }
+:root[data-theme='dark'] .import-item { color: #e8edf3; }
+:root[data-theme='dark'] .import-who { color: #c8d5e3; }
+:root[data-theme='dark'] .import-tag { color: #bfccd9; background: #243448; }
+:root[data-theme='dark'] .import-reason { color: #f0d9a0; }
+:root[data-theme='dark'] .import-pick select { border-color: #3a4b61; color: #e0e8f1; background: #172435; }
+:root[data-theme='dark'] .import-link { color: #8fc2e8; }
+:root[data-theme='dark'] .import-diff th, :root[data-theme='dark'] .import-diff td { border-color: #2f4157; color: #d5e0ec; }
+:root[data-theme='dark'] .import-diff thead th { color: #9fb0c3; background: #1f2d40; }
+:root[data-theme='dark'] .import-bulk, :root[data-theme='dark'] .import-conflict .import-tag { color: #d6c8f4; background: #2d2642; }
+:root[data-theme='dark'] .import-confirm { color: #cfe2f1; background: #1d3245; }
+:root[data-theme='dark'] .import-new .import-tag, :root[data-theme='dark'] .import-result-saved .import-tag, :root[data-theme='dark'] .import-result-changed .import-tag { color: #a6dcb9; background: #1f3a2b; }
+:root[data-theme='dark'] .import-possible-duplicate .import-tag, :root[data-theme='dark'] .import-unmatched .import-tag, :root[data-theme='dark'] .import-result-already .import-tag { color: #f0d9a0; background: #3a2f17; }
+:root[data-theme='dark'] .import-skipped, :root[data-theme='dark'] .import-duplicate, :root[data-theme='dark'] .import-result-skipped, :root[data-theme='dark'] .import-result-kept { border-left-color: #4a5868; background: #162130; }
+:root[data-theme='dark'] .import-result-skipped .import-reason, :root[data-theme='dark'] .import-result-kept .import-reason, :root[data-theme='dark'] .import-skipped .import-reason, :root[data-theme='dark'] .import-duplicate .import-reason { color: #9fb0c3; }
