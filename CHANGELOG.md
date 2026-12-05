@@ -6,6 +6,8 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Import awards** also takes the loot master's awards string from the addon, pasted into the same box, and shows that loot master as Recorded by. Awards the addon changed or removed after an import show as changes for you to accept or keep, and an older copy is never saved. (LOOT-005)
+
 ## 2026-12-03 - 1f7ece7
 
 Refresh all open tabs before creating a team.

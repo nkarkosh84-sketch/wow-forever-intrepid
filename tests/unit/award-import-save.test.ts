@@ -33,6 +33,7 @@ function writers(fail: (id: string) => Error | undefined = () => undefined): Imp
     written,
     importAward: async (award) => { const error = fail(award.sourceId); if (error) throw error; written.push({ kind: 'import', award }) },
     correctAward: async (award, changes, reason) => { const error = fail(award.id); if (error) throw error; written.push({ kind: 'edit', award, changes, reason }) },
+    removeAward: async (award, changes, reason) => { const error = fail(award.id); if (error) throw error; written.push({ kind: 'edit', award, changes: { ...changes, status: 'removed', removedReason: reason }, reason }) },
   }
 }
 
