@@ -6,6 +6,8 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **My dashboard:** each character's 10-, 20- and 40-player raid teams appear in separate matching badges. (UX-013)
+
 ## 2026-12-03 - 1f7ece7
 
 Refresh all open tabs before creating a team.
