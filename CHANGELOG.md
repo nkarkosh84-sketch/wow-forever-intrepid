@@ -4,9 +4,14 @@ Member-facing changes, grouped by verified production release. See [contribution
 
 These entries reconcile changes present in verified production releases. They do not assert that Discord patch notes were published.
 
-## Unreleased
+## 2026-12-13 - e679b52
 
+Refresh open tabs to load the update.
+
+- Standing raid teams can hold more than 10, 20 or 40 characters. Overflow membership remains visible with the standing team; leaders decide which characters occupy the raid-specific active lineup and bench. Scheduled rosters, invitations and moved active placements keep the existing absence and sign-up protections. (RAID-023)
 - **My dashboard:** each character's 10-, 20- and 40-player raid teams appear in separate matching badges. (UX-013)
+
+Verified production deployment of PR #244 and the cumulative code present in #242. Cloud Functions and Hosting were deployed successfully; Firestore rules, Storage rules and indexes were unchanged. Build and lint passed, with 1,739 unit tests and 2,771 isolated emulator rules/server tests passing. Initial production overflow testing passed. Final production monitoring and release verification remain in progress. Discord publication was not performed.
 
 ## 2026-12-03 - 1f7ece7
 
