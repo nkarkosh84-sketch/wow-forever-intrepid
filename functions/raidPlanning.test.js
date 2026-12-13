@@ -327,14 +327,39 @@ describe('scheduled raid creation and copying', () => {
     assert.deepEqual(ids(state, 10, 'red'), ['alt'])
     assert(state.lineups.filter((lineup) => lineup.size !== 10).every((lineup) => lineup.teams.every((team) => !team.characterIds.length)))
   })
-  test('initial overcapacity is refused atomically', async () => {
+  test('initial standing overflow becomes a raid-team pool without illegal active placements', async () => {
     const batch = db.batch()
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 11; i++) {
       batch.set(guild.collection('roster').doc(`extra-${i}`), { name: `Invented ${i}` })
       batch.set(guild.collection('teamAssignments').doc(`extra-${i}`), { team: 'blue' })
     }
     await batch.commit()
-    await denied(initialize(), 'failed-precondition')
+    await initialize()
+    const blue = (await plan()).lineups.find((entry) => entry.size === 10).teams.find((team) => team.key === 'blue')
+    assert.equal(blue.characterIds.length <= 10, true)
+    assert.equal(blue.overflowCharacterIds.length >= 11, true)
+  })
+  test('existing raids reconcile standing overflow without changing active placements', async () => {
+    await initialize()
+    await move('main', 'red')
+    const batch = db.batch()
+    for (let i = 0; i < 11; i++) {
+      batch.set(guild.collection('roster').doc(`extra-${i}`), { name: `Invented ${i}` })
+      batch.set(guild.collection('teamAssignments').doc(`extra-${i}`), { team: 'blue' })
+    }
+    await batch.commit()
+    await synchronizePlanning(db, guild.id, raid.id)
+    const state = await plan()
+    assert.deepEqual(ids(state, 10, 'red'), ['main'])
+    const blue = state.lineups.find((entry) => entry.size === 10).teams.find((team) => team.key === 'blue')
+    assert.equal(blue.overflowCharacterIds.length, 12)
+    await guild.collection('teamAssignments').doc('extra-0').delete()
+    await synchronizePlanning(db, guild.id, raid.id)
+    const updated = await plan()
+    const updatedBlue = updated.lineups.find((entry) => entry.size === 10).teams.find((team) => team.key === 'blue')
+    assert.equal(updatedBlue.overflowCharacterIds.includes('extra-0'), false)
+    assert.equal(updatedBlue.overflowCharacterIds.length, 11)
+    assert.deepEqual(ids(updated, 10, 'red'), ['main'])
   })
 
   describe('independent standing teams', () => {
@@ -361,16 +386,16 @@ describe('scheduled raid creation and copying', () => {
       await denied(assign(20, 'main', 'pink'), 'failed-precondition')
       await assign(20, 'main', null)
     })
-    test('all sizes enforce capacity, duplicates and allowed keys on server', async () => {
+    test('all sizes allow standing overflow, reject duplicates and allowed keys on server', async () => {
       for (const [size, collection, team] of [[10, 'teamAssignments', 'red'], [20, 'teamAssignments20', 'pink'], [40, 'teamAssignments40', 'brown']]) {
         const batch = db.batch()
-        for (let i = 0; i < size; i++) {
+        for (let i = 0; i < size + 1; i++) {
           const characterId = `extra-${size}-${i}`
           batch.set(guild.collection('roster').doc(characterId), { name: characterId })
           batch.set(guild.collection(collection).doc(characterId), { team })
         }
         await batch.commit()
-        await denied(assign(size, 'main', team), 'failed-precondition')
+        await assign(size, 'main', team)
       }
       await denied(assign(10, 'main', 'green'), 'invalid-argument')
       await denied(assign(20, 'main', 'brown'), 'invalid-argument')
@@ -388,9 +413,8 @@ describe('scheduled raid creation and copying', () => {
         }
         await batch.commit()
         const results = await Promise.allSettled([assign(size, 'main', team), assign(size, 'other', team)])
-        assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1)
-        assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.code === 'failed-precondition').length, 1)
-        assert.equal((await guild.collection(collection).where('team', '==', team).get()).size, size)
+        assert.equal(results.filter((result) => result.status === 'fulfilled').length, 2)
+        assert.equal((await guild.collection(collection).where('team', '==', team).get()).size, size + 1)
       })
     }
     for (const uid of [null, 'stranger', 'member']) {
@@ -558,6 +582,14 @@ describe('leader placements and safety', () => {
     await move('main', 'unassigned')
     await move('alt', 'blue')
     assert.deepEqual(ids(await plan(), 10, 'blue'), ['alt'])
+  })
+  test('unassigning an active character removes it from both active and overflow pools', async () => {
+    await move('main', 'red')
+    await move('main', 'unassigned')
+    const state = await plan()
+    const ten = state.lineups.find((lineup) => lineup.size === 10)
+    assert(ten.teams.every((team) =>
+      !team.characterIds.includes('main') && !(team.overflowCharacterIds ?? []).includes('main')))
   })
   test('ready alts cannot be placed before the member selects them', async () => {
     await denied(move('alt', 'red'), 'failed-precondition')

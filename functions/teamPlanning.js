@@ -29,7 +29,7 @@ export async function prepareTeamForUpcomingRaids(tx, guild, team, clock = Date.
       throw new HttpsError('failed-precondition', 'An upcoming raid has an invalid team lineup. Resolve it before adding a team.')
     }
     const lineups = plan.lineups.map((lineup) => lineup.size === team.size
-      ? { ...lineup, teams: [...lineup.teams, { key: team.key, name: team.name, color: team.color, characterIds: [] }] }
+      ? { ...lineup, teams: [...lineup.teams, { key: team.key, name: team.name, color: team.color, characterIds: [], overflowCharacterIds: [] }] }
       : lineup)
     updates.push({ ref: snapshot.ref, data: { ...plan, lineups, revision: plan.revision + 1, updatedAt: FieldValue.serverTimestamp() } })
   }
