@@ -35,7 +35,6 @@ export async function changeStandingTeam(db, request) {
     const character = characters.find((entry) => entry.id === data.characterId)
     if (!character || !isTeamEligible(readiness.data())) throw new HttpsError('failed-precondition', 'Characters must have a saved, valid checklist with Reached level 60 checked to be added or moved. Existing assignments may be removed.')
     const peers = assignments.docs.filter((entry) => entry.id !== data.characterId && entry.data().team === data.team)
-    if (peers.length >= data.size) throw new HttpsError('failed-precondition', 'That standing team is full.')
     const identity = (entry) => entry.mainId && characters.some((main) => main.id === entry.mainId && !main.mainId) ? entry.mainId : entry.id
     if (peers.some((entry) => {
       const peer = characters.find((candidate) => candidate.id === entry.id)
