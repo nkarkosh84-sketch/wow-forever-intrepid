@@ -158,8 +158,9 @@ export async function synchronizePlanning(db, guildId, raidId) {
           if (!validKeys.includes(team.key)) return team
           const standing = assignments[lineup.size].filter((entry) => entry.team === team.key).map((entry) => entry.id)
           const active = new Set(team.characterIds)
+          const benched = new Set(lineup.bench)
           return standing.length > lineup.size
-            ? { ...team, overflowCharacterIds: standing.filter((characterId) => !active.has(characterId)) }
+            ? { ...team, overflowCharacterIds: standing.filter((characterId) => !active.has(characterId) && !benched.has(characterId)) }
             : team.overflowCharacterIds !== undefined ? { ...team, overflowCharacterIds: [] } : team
         }),
     }))

@@ -361,6 +361,21 @@ describe('scheduled raid creation and copying', () => {
     assert.equal(updatedBlue.overflowCharacterIds.length, 11)
     assert.deepEqual(ids(updated, 10, 'red'), ['main'])
   })
+  test('scheduled bench placement is not duplicated in standing overflow', async () => {
+    await initialize()
+    await move('main', 'bench')
+    const batch = db.batch()
+    for (let i = 0; i < 11; i++) {
+      batch.set(guild.collection('roster').doc(`bench-extra-${i}`), { name: `Bench Invented ${i}` })
+      batch.set(guild.collection('teamAssignments').doc(`bench-extra-${i}`), { team: 'blue' })
+    }
+    await batch.commit()
+    await synchronizePlanning(db, guild.id, raid.id)
+    const state = await plan()
+    const blue = state.lineups.find((entry) => entry.size === 10).teams.find((team) => team.key === 'blue')
+    assert(state.lineups[0].bench.includes('main'))
+    assert.equal((blue.overflowCharacterIds ?? []).includes('main'), false)
+  })
 
   describe('independent standing teams', () => {
     const assign = (size, characterId, team, uid = 'leader') => changeStandingTeam(db, request({ size, characterId, team }, uid))
