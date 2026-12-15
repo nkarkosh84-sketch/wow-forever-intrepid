@@ -600,6 +600,18 @@ describe('leader placements and safety', () => {
     await move('main', 'red')
     assert.deepEqual(ids(await plan(), 10, 'red'), ['main'])
   })
+  test('Absent overflow characters can be removed to unassigned without placement acknowledgment', async () => {
+    const state = await plan()
+    const blue = state.lineups[0].teams.find((team) => team.key === 'blue')
+    blue.characterIds = blue.characterIds.filter((characterId) => characterId !== 'main')
+    blue.overflowCharacterIds = [...(blue.overflowCharacterIds ?? []), 'main']
+    await planningRef(raid).set(state)
+    await respond('absent')
+    await move('main', 'unassigned')
+    const updated = await plan()
+    assert(updated.lineups.every((lineup) => lineup.teams.every((team) =>
+      !team.characterIds.includes('main') && !(team.overflowCharacterIds ?? []).includes('main'))))
+  })
   test('alt response leaves main in place; leader must remove it and select the alt', async () => {
     await respond('accept', 'alt')
     assert.deepEqual(ids(await plan(), 10, 'blue'), ['main'])
