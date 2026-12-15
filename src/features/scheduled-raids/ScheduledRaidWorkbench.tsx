@@ -34,11 +34,12 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
   const assignments: Record<string, StandingTeam> = {}
   for (const team of lineup.teams) for (const characterId of team.characterIds) assignments[characterId] = team.key
   const placedIds = [...Object.keys(assignments), ...lineup.bench]
-  const unassigned = scheduledAvailableCharacters(lineup, roster.invitations, characters, responses)
+  const pendingIds = new Set(lineup.teams.flatMap((team) => team.overflowCharacterIds ?? []))
+  const unassigned = scheduledAvailableCharacters(lineup, roster.invitations, characters, responses).filter((character) => !pendingIds.has(character.id))
   const alts = altIds(characters)
   const available = hideAlts ? unassigned.filter((character) => !alts.has(character.id)) : unassigned
   const candidates = scheduledCandidates(characters, readiness, responses)
-  const addable = available.filter((character) => candidates.some((candidate) => candidate.id === character.id))
+  const addable = [...available, ...characters.filter((character) => pendingIds.has(character.id))].filter((character) => candidates.some((candidate) => candidate.id === character.id))
   const bench = characters.filter((character) => lineup.bench.includes(character.id))
   const knownIds = new Set([...placedIds, ...unassigned.map((character) => character.id)])
   const unresolved = placedIds.filter((characterId) => !characters.some((character) => character.id === characterId))

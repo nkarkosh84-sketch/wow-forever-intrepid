@@ -4,6 +4,10 @@ Member-facing changes, grouped by verified production release. See [contribution
 
 These entries reconcile changes present in verified production releases. They do not assert that Discord patch notes were published.
 
+## Unreleased
+
+- **Scheduled Raids:** team members awaiting lineup decisions appear as full character rows under their team, with the number over raid size shown separately. They no longer duplicate into Available Roster. Active placements remain capped and leader-controlled. (RAID-023)
+
 ## 2026-12-13 - e679b52
 
 Refresh open tabs to load the update.
