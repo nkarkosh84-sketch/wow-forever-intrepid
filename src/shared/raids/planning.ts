@@ -29,6 +29,7 @@ export function readScheduledRoster(value: unknown): ScheduledRoster | null {
   const lineups: ScheduledLineup[] = []
   for (const entry of value.lineups) {
     if (!object(entry) || !isSize(entry.size) || !Array.isArray(entry.teams) || !identifiers(entry.bench) || lineups.some((lineup) => lineup.size === entry.size)) return null
+    const bench = entry.bench
     const keys: readonly StandingTeam[] = keysBySize[entry.size]
     if (entry.teams.length < keys.length || entry.teams.length > 10) return null
     const teams: ScheduledTeam[] = []
@@ -41,9 +42,15 @@ export function readScheduledRoster(value: unknown): ScheduledRoster | null {
       teams.push({ key: team.key, name: team.name, characterIds: team.characterIds, ...(team.overflowCharacterIds !== undefined ? { overflowCharacterIds: team.overflowCharacterIds } : {}), ...(typeof team.color === 'string' ? { color: team.color } : {}) })
     }
     if (keys.some((key) => !teams.some((team) => team.key === key))) return null
-    const placed = [...teams.flatMap((team) => [...team.characterIds, ...(team.overflowCharacterIds ?? [])]), ...entry.bench]
-    if (new Set(placed).size !== placed.length) return null
-    lineups.push({ size: entry.size, teams, bench: entry.bench })
+    const activeAndBench = [...teams.flatMap((team) => team.characterIds), ...bench]
+    if (new Set(activeAndBench).size !== activeAndBench.length) return null
+    const normalizedTeams = teams.map((team) => {
+      const active = new Set(team.characterIds)
+      const overflowCharacterIds = team.overflowCharacterIds?.filter((characterId) =>
+        !active.has(characterId) && !bench.includes(characterId) && !teams.some((other) => other.characterIds.includes(characterId)))
+      return overflowCharacterIds ? { ...team, overflowCharacterIds: [...new Set(overflowCharacterIds)] } : team
+    })
+    lineups.push({ size: entry.size, teams: normalizedTeams, bench })
   }
   return { schemaVersion: 1, revision: value.revision, invitations, lineups }
 }
