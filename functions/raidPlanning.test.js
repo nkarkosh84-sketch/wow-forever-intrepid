@@ -590,6 +590,16 @@ describe('leader placements and safety', () => {
     await guild.collection('members').doc('leader').update({ role: 'Removed' })
     await denied(move('main', 'red'), 'permission-denied')
   })
+  test('standing overflow may be promoted despite a different or missing sign-up character', async () => {
+    const state = await plan()
+    const blue = state.lineups[0].teams.find((team) => team.key === 'blue')
+    blue.characterIds = blue.characterIds.filter((characterId) => characterId !== 'main')
+    blue.overflowCharacterIds = [...(blue.overflowCharacterIds ?? []), 'main']
+    await planningRef(raid).set(state)
+    await respond('accept', 'alt')
+    await move('main', 'red')
+    assert.deepEqual(ids(await plan(), 10, 'red'), ['main'])
+  })
   test('alt response leaves main in place; leader must remove it and select the alt', async () => {
     await respond('accept', 'alt')
     assert.deepEqual(ids(await plan(), 10, 'blue'), ['main'])
