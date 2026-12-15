@@ -51,8 +51,10 @@ describe('scheduled roster parsing', () => {
     assert.deepEqual(parsed?.lineups[0].teams[0].overflowCharacterIds, ['alt', 'reserve'])
     const duplicate = state()
     duplicate.lineups[0].teams[0].characterIds = ['main']
-    duplicate.lineups[0].teams[0].overflowCharacterIds = ['main']
-    assert.equal(readScheduledRoster(duplicate), null)
+    duplicate.lineups[0].teams[0].overflowCharacterIds = ['main', 'reserve']
+    const recovered = readScheduledRoster(duplicate)
+    assert.deepEqual(recovered?.lineups[0].teams[0].characterIds, ['main'])
+    assert.deepEqual(recovered?.lineups[0].teams[0].overflowCharacterIds, ['reserve'])
   })
   test('accepts additional uniquely keyed teams and preserves their saved colors', () => {
     const plan = state()
