@@ -70,6 +70,13 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
     saving.current = true
     ctx.feedback.setBusy(true)
     setError('')
+    const timeout = window.setTimeout(() => {
+      if (!saving.current) return
+      saving.current = false
+      ctx.feedback.setBusy(false)
+      setError('The scheduled position save is taking too long. Review the roster and try again.')
+      ctx.feedback.setMutationError('The scheduled position save is taking too long. Review the roster and try again.')
+    }, 15000)
     try {
       await changeScheduledPlacement(raid.id, size, characterId, destination, revision, acknowledgeAbsence)
       ctx.feedback.setMutationError('')
@@ -81,6 +88,7 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
       ctx.feedback.setMutationError(message)
       return message
     } finally {
+      window.clearTimeout(timeout)
       saving.current = false
       ctx.feedback.setBusy(false)
     }
