@@ -41,7 +41,7 @@ export function ScheduledRaidWorkbench({ raid, ctx, responses, roster, closed, h
   const candidates = scheduledCandidates(characters, readiness, responses)
   const addable = [...available, ...characters.filter((character) => pendingIds.has(character.id))].filter((character) => candidates.some((candidate) => candidate.id === character.id))
   const bench = characters.filter((character) => lineup.bench.includes(character.id))
-  const knownIds = new Set([...placedIds, ...unassigned.map((character) => character.id)])
+  const knownIds = new Set([...placedIds, ...unassigned.map((character) => character.id), ...pendingIds])
   const unresolved = placedIds.filter((characterId) => !characters.some((character) => character.id === characterId))
   const missingInvitees = roster.invitations.filter((invitation) => !characters.some((character) => character.id === invitation.mainId || characterAccount(character.id, characters)?.uid === invitation.uid))
   const warnings = lineupWarnings(lineup, characters)
