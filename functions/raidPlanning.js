@@ -229,7 +229,8 @@ export async function changePlacement(db, request) {
       if (!owner || !character || !context.readiness.some((entry) => entry.id === character.id && isTeamEligible(entry))) {
         throw new HttpsError('failed-precondition', 'New placements require a character linked to an active guild member with Reached level 60 checked on a saved, valid checklist.')
       }
-      if (data.characterId !== (signup?.characterId ?? owner.playerId)) {
+      const isStandingOverflow = lineup.teams.some((team) => (team.overflowCharacterIds ?? []).includes(data.characterId))
+      if (!isStandingOverflow && data.characterId !== (signup?.characterId ?? owner.playerId)) {
         throw new HttpsError('failed-precondition', 'The member must select this character in their sign-up before you can place it.')
       }
       const absent = signup?.status === 'absent' || context.absences.some((entry) => entry.userId === owner.id && overlaps(entry, context.raid.date))
