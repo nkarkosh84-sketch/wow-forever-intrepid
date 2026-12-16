@@ -160,7 +160,7 @@ export async function synchronizePlanning(db, guildId, raidId) {
           const active = new Set(team.characterIds)
           const benched = new Set(lineup.bench)
           return standing.length > lineup.size
-            ? { ...team, overflowCharacterIds: standing.filter((characterId) => !active.has(characterId) && !benched.has(characterId)) }
+            ? { ...team, overflowCharacterIds: standing.filter((characterId) => !active.has(characterId) && !benched.has(characterId) && !(team.excludedCharacterIds ?? []).includes(characterId)) }
             : team.overflowCharacterIds !== undefined ? { ...team, overflowCharacterIds: [] } : team
         }),
     }))
@@ -237,12 +237,18 @@ export async function changePlacement(db, request) {
       if (absent && !data.acknowledgeAbsence) throw new HttpsError('failed-precondition', 'This member is Absent or unavailable. Explicitly acknowledge the warning before placing them.')
       if (data.destination !== 'bench' && !plan.invitations.some((entry) => entry.uid === owner.id)) await assertRosterDependencyWriteAllowed(tx, guild, owner.playerId)
     }
+    const sourceTeams = lineup.teams.filter((team) =>
+      team.characterIds.includes(data.characterId) || (team.overflowCharacterIds ?? []).includes(data.characterId)
+    )
     const next = {
       ...lineup,
       teams: lineup.teams.map((team) => ({
         ...team,
         characterIds: team.characterIds.filter((characterId) => characterId !== data.characterId),
         overflowCharacterIds: (team.overflowCharacterIds ?? []).filter((characterId) => characterId !== data.characterId),
+        excludedCharacterIds: data.destination === 'unassigned' && sourceTeams.some((source) => source.key === team.key)
+          ? [...new Set([...(team.excludedCharacterIds ?? []), data.characterId])]
+          : (team.excludedCharacterIds ?? []).filter((characterId) => characterId !== data.characterId),
       })),
       bench: lineup.bench.filter((characterId) => characterId !== data.characterId),
     }

@@ -5,7 +5,7 @@ import type { StandingTeam } from '../../guildApi.ts'
 import { isTeamEligible, type CharacterReadiness } from '../members/readiness.ts'
 import { isTeamKey } from '../game/extraTeams.ts'
 
-export type ScheduledTeam = { key: StandingTeam; name: string; color?: string; characterIds: string[]; overflowCharacterIds?: string[] }
+export type ScheduledTeam = { key: StandingTeam; name: string; color?: string; characterIds: string[]; overflowCharacterIds?: string[]; excludedCharacterIds?: string[] }
 export type ScheduledLineup = { size: 10 | 20 | 40; teams: ScheduledTeam[]; bench: string[] }
 export type RaidInvitation = { uid: string; mainId: string }
 export type ScheduledRoster = { schemaVersion: 1; revision: number; invitations: RaidInvitation[]; lineups: ScheduledLineup[] }
@@ -38,8 +38,9 @@ export function readScheduledRoster(value: unknown): ScheduledRoster | null {
       if (!isTeamKey(team.key, entry.size) || teams.some((existing) => existing.key === team.key)
         || typeof team.name !== 'string' || !team.name.trim() || !identifiers(team.characterIds)
         || (team.overflowCharacterIds !== undefined && !identifiers(team.overflowCharacterIds))
+        || (team.excludedCharacterIds !== undefined && !identifiers(team.excludedCharacterIds))
         || (team.color !== undefined && (typeof team.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(team.color)))) return null
-      teams.push({ key: team.key, name: team.name, characterIds: team.characterIds, ...(team.overflowCharacterIds !== undefined ? { overflowCharacterIds: team.overflowCharacterIds } : {}), ...(typeof team.color === 'string' ? { color: team.color } : {}) })
+      teams.push({ key: team.key, name: team.name, characterIds: team.characterIds, ...(team.overflowCharacterIds !== undefined ? { overflowCharacterIds: team.overflowCharacterIds } : {}), ...(team.excludedCharacterIds !== undefined ? { excludedCharacterIds: team.excludedCharacterIds } : {}), ...(typeof team.color === 'string' ? { color: team.color } : {}) })
     }
     if (keys.some((key) => !teams.some((team) => team.key === key))) return null
     const activeAndBench = [...teams.flatMap((team) => team.characterIds), ...bench]
@@ -48,7 +49,8 @@ export function readScheduledRoster(value: unknown): ScheduledRoster | null {
       const active = new Set(team.characterIds)
       const overflowCharacterIds = team.overflowCharacterIds?.filter((characterId) =>
         !active.has(characterId) && !bench.includes(characterId) && !teams.some((other) => other.characterIds.includes(characterId)))
-      return overflowCharacterIds ? { ...team, overflowCharacterIds: [...new Set(overflowCharacterIds)] } : team
+      const excludedCharacterIds = team.excludedCharacterIds?.filter((characterId) => !active.has(characterId) && !bench.includes(characterId))
+      return { ...team, ...(overflowCharacterIds ? { overflowCharacterIds: [...new Set(overflowCharacterIds)] } : {}), ...(excludedCharacterIds ? { excludedCharacterIds: [...new Set(excludedCharacterIds)] } : {}) }
     })
     lineups.push({ size: entry.size, teams: normalizedTeams, bench })
   }
