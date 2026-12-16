@@ -44,6 +44,18 @@ describe('scheduled roster parsing', () => {
     missing.lineups[0].teams.pop()
     assert.equal(readScheduledRoster(missing), null)
   })
+  test('preserves overflow memberships separately from active placements', () => {
+    const plan = state()
+    plan.lineups[0].teams[0].overflowCharacterIds = ['alt', 'reserve']
+    const parsed = readScheduledRoster(plan)
+    assert.deepEqual(parsed?.lineups[0].teams[0].overflowCharacterIds, ['alt', 'reserve'])
+    const duplicate = state()
+    duplicate.lineups[0].teams[0].characterIds = ['main']
+    duplicate.lineups[0].teams[0].overflowCharacterIds = ['main', 'reserve']
+    const recovered = readScheduledRoster(duplicate)
+    assert.deepEqual(recovered?.lineups[0].teams[0].characterIds, ['main'])
+    assert.deepEqual(recovered?.lineups[0].teams[0].overflowCharacterIds, ['reserve'])
+  })
   test('accepts additional uniquely keyed teams and preserves their saved colors', () => {
     const plan = state()
     const team = { key: `custom-10-${'a'.repeat(32)}`, name: 'Fifth team', color: '#123456', characterIds: [] }
@@ -182,6 +194,12 @@ describe('scheduled roster display groups', () => {
     assert.deepEqual(groups[0].characterIds, ['main', 'alt', 'missing'])
     assert.deepEqual(groups.at(-1)!.characterIds, [])
     assert.deepEqual(lineup.teams[0].characterIds, ['main', 'missing', 'alt'])
+  })
+  test('an alt without a standing team appears under the main team without becoming standing assigned', () => {
+    const lineup = readScheduledRoster(state())!.lineups[0]
+    const groups = scheduledRosterGroups(lineup, state().invitations, roster, [{ id: 'account', characterId: 'alt', status: 'accept' }])
+    assert.deepEqual(groups[0].characterIds, ['main', 'alt'])
+    assert.deepEqual(groups.at(-1)!.characterIds, [])
   })
   test('unassigned invitees show their selected alt, or their current main before a response', () => {
     const lineup = readScheduledRoster(state())!.lineups[1]

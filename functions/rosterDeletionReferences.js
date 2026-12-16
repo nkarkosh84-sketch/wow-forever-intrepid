@@ -76,8 +76,9 @@ export function snapshotLineupDeletionBlock(lineup, characterId) {
     || lineup.bench.some((id) => !validId(id))) return 'unreadable'
   if (lineup.bench.includes(characterId)) return 'referenced'
   for (const team of lineup.teams) {
-    if (!object(team) || !stringList(team.characterIds) || team.characterIds.some((id) => !validId(id))) return 'unreadable'
-    if (team.characterIds.includes(characterId)) return 'referenced'
+    if (!object(team) || !stringList(team.characterIds) || team.characterIds.some((id) => !validId(id))
+      || (team.overflowCharacterIds !== undefined && (!stringList(team.overflowCharacterIds) || team.overflowCharacterIds.some((id) => !validId(id))))) return 'unreadable'
+    if (team.characterIds.includes(characterId) || (team.overflowCharacterIds ?? []).includes(characterId)) return 'referenced'
   }
   return null
 }

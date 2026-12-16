@@ -64,11 +64,6 @@ export function DashboardTab({ ctx }: { ctx: TabContext }) {
   const absences = myAbsences(afkEntries, ctx.identity.uid, today)
   const options = ([10, 20, 40] as const).flatMap((size) => standingTeamOptions(size, settings.teamNames, settings.groupNames, ctx.data.extraTeams))
   const name = (key: string | undefined) => key ? options.find((team) => team.key === key)?.name ?? 'Unknown team' : 'Unassigned'
-  const groupLabel = (characterId: string) => {
-    const twenty = assignments20[characterId]
-    const forty = assignments40[characterId]
-    return `20: ${name(twenty)} · 40: ${name(forty)}`
-  }
 
   async function removeAbsence(entryId: string) {
     const { setBusy, setMutationError, setNotice } = ctx.feedback
@@ -100,10 +95,13 @@ export function DashboardTab({ ctx }: { ctx: TabContext }) {
 
     <Panel icon={<Users size={15} />} title="My raid team">
       <ul className="dash-list">{characters.map((character) => {
-        const team = assignments[character.id]
-        return <li key={character.id} className={classAccent(character.className)}>
-          <span><strong>{character.name}</strong><small>10: {name(team)}</small></span>
-          <span className="dash-tag">{groupLabel(character.id)}</span>
+        return <li key={character.id} className={`${classAccent(character.className)} dash-team-row`}>
+          <span><strong>{character.name}</strong></span>
+          <span className="dash-team-tags">
+            <span className="dash-tag">10: {name(assignments[character.id])}</span>
+            <span className="dash-tag">20: {name(assignments20[character.id])}</span>
+            <span className="dash-tag">40: {name(assignments40[character.id])}</span>
+          </span>
         </li>
       })}</ul>
     </Panel>

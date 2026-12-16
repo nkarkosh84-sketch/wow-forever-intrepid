@@ -7,6 +7,17 @@ These entries reconcile changes present in verified production releases. They do
 ## Unreleased
 
 - **Import awards** also takes the loot master's awards string from the addon, pasted into the same box, and shows that loot master as Recorded by. Awards the addon changed or removed after an import show as changes for you to accept or keep, and an older copy is never saved. (LOOT-005)
+- **Scheduled Raids:** explicitly unassigning a standing-overflow character keeps it unassigned after standing team and scheduled roster reconciliation. Moving it back to a team or bench remains available to raid leaders. (RAID-023)
+- **Scheduled Raids:** team members awaiting lineup decisions appear as full character rows under their team, with the number over raid size shown separately. They no longer duplicate into Available Roster. Active placements remain capped and leader-controlled. (RAID-023)
+
+## 2026-12-13 - e679b52
+
+Refresh open tabs to load the update.
+
+- Standing raid teams can hold more than 10, 20 or 40 characters. Overflow membership remains visible with the standing team; leaders decide which characters occupy the raid-specific active lineup and bench. Scheduled rosters, invitations and moved active placements keep the existing absence and sign-up protections. (RAID-023)
+- **My dashboard:** each character's 10-, 20- and 40-player raid teams appear in separate matching badges. (UX-013)
+
+Verified production deployment of PR #244 and the cumulative code present in #242. Cloud Functions and Hosting were deployed successfully; Firestore rules, Storage rules and indexes were unchanged. Build and lint passed, with 1,739 unit tests and 2,771 isolated emulator rules/server tests passing. Initial production overflow testing passed. Final production monitoring and release verification remain in progress. Discord publication was not performed.
 
 ## 2026-12-03 - 1f7ece7
 
