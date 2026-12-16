@@ -611,6 +611,10 @@ describe('leader placements and safety', () => {
     const updated = await plan()
     assert(updated.lineups.every((lineup) => lineup.teams.every((team) =>
       !team.characterIds.includes('main') && !(team.overflowCharacterIds ?? []).includes('main'))))
+    await synchronizePlanning(db, guild.id, raid.id)
+    const reconciled = await plan()
+    assert(reconciled.lineups.every((lineup) => lineup.teams.every((team) =>
+      !team.characterIds.includes('main') && !(team.overflowCharacterIds ?? []).includes('main'))))
   })
   test('alt response leaves main in place; leader must remove it and select the alt', async () => {
     await respond('accept', 'alt')
