@@ -6,6 +6,7 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Scheduled Raids:** explicitly unassigning a standing-overflow character keeps it unassigned after standing team and scheduled roster reconciliation. Moving it back to a team or bench remains available to raid leaders. (RAID-023)
 - **Scheduled Raids:** team members awaiting lineup decisions appear as full character rows under their team, with the number over raid size shown separately. They no longer duplicate into Available Roster. Active placements remain capped and leader-controlled. (RAID-023)
 
 ## 2026-12-13 - e679b52
