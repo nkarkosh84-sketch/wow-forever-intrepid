@@ -19,7 +19,7 @@ const REV = 1796866530
 
 /** A spreadsheet row as the importer saves it: a manual award with its source, who wrote the row and the item's id. */
 const sheetAwardDoc = (overrides: DocumentData = {}): DocumentData => manualAwardDoc({ item: 'Example Helm', encounter: 'Example Keep · First Boss', sourceKind: 'sheet', sourceId: SHEET, recordedBy: 'Mirelle Dunmore', itemId: 900001, ...overrides })
-/** An addon row: its revision and the priority it names instead of who wrote it. */
+/** An addon row: its revision and the priority it names. Recorded by, the loot master who made it (`master`, exchange-v0 draft 9), is optional. */
 const addonAwardDoc = (overrides: DocumentData = {}): DocumentData => manualAwardDoc({ item: 'Example Band', sourceKind: 'addon', sourceId: ADDON, sourceRev: REV, sourcePriority: 'pr-blade', itemId: 900002, ...overrides })
 
 type ImportOptions = { id?: string; award?: DocumentData; audit?: DocumentData; fieldList?: readonly string[]; skipEntry?: boolean }
@@ -89,6 +89,14 @@ for (const who of RAID_STAFF as readonly Staff[]) {
       assert.equal('priorityId' in (award ?? {}), false, 'a priority named by the addon never makes it an award from a priority')
       const logged = await stored(`auditLog/${entryId('award', ADDON, 1)}`)
       assert.deepEqual(logged?.changed, [...manualAwardCreateFields, 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'itemId'])
+    })
+
+    test('an addon row with the loot master who made it is saved with Recorded by, and its entry lists it', async () => {
+      await expectAllowed(importAward(dbFor(who), who, addonAwardDoc({ recordedBy: 'Garrick Vole' })))
+      assert.equal((await stored(`awards/${ADDON}`))?.recordedBy, 'Garrick Vole')
+      const logged = await stored(`auditLog/${entryId('award', ADDON, 1)}`)
+      assert.deepEqual(logged?.changed, [...manualAwardCreateFields, 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId'])
+      assert.equal(logged?.after.recordedBy, 'Garrick Vole')
     })
 
     test('a row with no Recorded by, Item ID or priority is saved with its kind and id alone', async () => {
@@ -184,7 +192,9 @@ describe('the import fields', () => {
   const refused: [string, DocumentData][] = [
     ['Recorded by over 60 characters', sheetAwardDoc({ recordedBy: 'x'.repeat(61) })],
     ['Recorded by that is not text', sheetAwardDoc({ recordedBy: 7 })],
-    ['Recorded by on an addon row', addonAwardDoc({ recordedBy: 'Mirelle Dunmore' })],
+    ['Recorded by over 60 characters on an addon row', addonAwardDoc({ recordedBy: 'x'.repeat(61) })],
+    ['Recorded by that is not text on an addon row', addonAwardDoc({ recordedBy: 7 })],
+    ['an empty Recorded by on an addon row', addonAwardDoc({ recordedBy: '' })],
     ['an item ID of 0', sheetAwardDoc({ itemId: 0 })],
     ['a negative item ID', sheetAwardDoc({ itemId: -1 })],
     ['an item ID of 1.5', sheetAwardDoc({ itemId: 1.5 })],
@@ -210,6 +220,9 @@ describe('the import fields', () => {
   test('the longest and the edge values are accepted', async () => {
     await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc({ recordedBy: 'x'.repeat(60), itemId: 100_000_000 })))
     await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ sourceRev: 1, sourcePriority: 'x'.repeat(120), itemId: 1 })))
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ sourceId: 'addon-s-edge-aaaa-1', recordedBy: 'x'.repeat(60) })), 'Recorded by of 60 on an addon row')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ sourceId: 'addon-s-edge-aaaa-2', recordedBy: 'X' })), 'Recorded by of 1 on an addon row')
+    await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ sourceId: 'addon-s-edge-aaaa-3', recordedBy: 'Zoë Ærinwald'.padEnd(60, 'ë') })), 'Recorded by of 60 characters, some not ASCII')
   })
 
   test('the import fields are checked like the rest of a manual award: a recipient not on the roster is refused', async () => {
@@ -242,6 +255,8 @@ describe('the entry of an imported award', () => {
     ['an entry that leaves the item ID out', sheetAwardDoc(), { fieldList: importedAwardCreateFields.filter((field) => field !== 'itemId') }],
     ['an entry that leaves the revision out', addonAwardDoc(), { fieldList: importedAwardCreateFields.filter((field) => field !== 'sourceRev') }],
     ['an entry that leaves the priority out', addonAwardDoc(), { fieldList: importedAwardCreateFields.filter((field) => field !== 'sourcePriority') }],
+    ['an entry that leaves an addon row\'s Recorded by out', addonAwardDoc({ recordedBy: 'Garrick Vole' }), { fieldList: importedAwardCreateFields.filter((field) => field !== 'recordedBy') }],
+    ['an entry with another Recorded by on an addon row', addonAwardDoc({ recordedBy: 'Garrick Vole' }), { audit: { after: { ...addonAwardDoc(), recordedBy: 'Jorren Ashvale' } } }],
     ['an entry that says it came from the addon', sheetAwardDoc(), { audit: { after: { ...sheetAwardDoc(), sourceKind: 'addon' } } }],
     ['an entry with another source id', sheetAwardDoc(), { audit: { after: { ...sheetAwardDoc(), sourceId: 'sheet-0123456789abcdef0123-2' } } }],
     ['an entry with another Recorded by', sheetAwardDoc(), { audit: { after: { ...sheetAwardDoc(), recordedBy: 'Jorren Ashvale' } } }],
@@ -261,13 +276,13 @@ describe('the entry of an imported award', () => {
 })
 
 // The widest entries an import makes, for the expression budget (see the headroom note above awardFieldsLogged in firestore.rules): every field an
-// addon row can have (13 listed) and every field a spreadsheet row can have (12), with the longest values. A new field or check in auditDescribesChange
+// addon row can have (14 listed) and every field a spreadsheet row can have (12), with the longest values. A new field or check in auditDescribesChange
 // has to leave these passing, as it has to leave the widest tests in roster-ids.test.ts, loot-tables.test.ts and batch-budget.test.ts passing.
 describe('the widest entries an import makes', () => {
-  test('an addon row with all thirteen fields and the longest values', async () => {
-    const fields = addonAwardDoc({ item: 'x'.repeat(120), encounter: 'x'.repeat(120), awardNote: 'x'.repeat(500), sourceId: `addon-${'x'.repeat(94)}`, sourcePriority: 'x'.repeat(120), itemId: 100_000_000, sourceRev: 2 ** 53 - 1 })
+  test('an addon row with all fourteen fields and the longest values', async () => {
+    const fields = addonAwardDoc({ item: 'x'.repeat(120), encounter: 'x'.repeat(120), awardNote: 'x'.repeat(500), sourceId: `addon-${'x'.repeat(94)}`, sourcePriority: 'x'.repeat(120), recordedBy: 'x'.repeat(60), itemId: 100_000_000, sourceRev: 2 ** 53 - 1 })
     await expectAllowed(importAward(dbFor('guildLeader'), 'guildLeader', fields))
-    assert.equal((await stored(`auditLog/${entryId('award', fields.sourceId, 1)}`))?.changed.length, 13)
+    assert.equal((await stored(`auditLog/${entryId('award', fields.sourceId, 1)}`))?.changed.length, 14)
   })
   test('a spreadsheet row with all twelve fields and the longest values', async () => {
     const fields = sheetAwardDoc({ item: 'x'.repeat(120), encounter: 'x'.repeat(120), awardNote: 'x'.repeat(500), sourceId: `sheet-${'x'.repeat(94)}`, recordedBy: 'x'.repeat(60), itemId: 100_000_000 })
@@ -275,7 +290,7 @@ describe('the widest entries an import makes', () => {
     assert.equal((await stored(`auditLog/${entryId('award', fields.sourceId, 1)}`))?.changed.length, 12)
   })
   test('an addon row corrected in every field an edit can change at once', async () => {
-    await expectAllowed(importAward(dbFor('guildLeader'), 'guildLeader', addonAwardDoc({ awardNote: 'x'.repeat(500) })))
+    await expectAllowed(importAward(dbFor('guildLeader'), 'guildLeader', addonAwardDoc({ awardNote: 'x'.repeat(500), recordedBy: 'x'.repeat(60) })))
     await expectAllowed(fixAward(dbFor('guildLeader'), 'guildLeader', ADDON, { recipient: rosterDoc(3).name, recipientId: PLAYER_3, awardedAt: '2026-12-10', awardNote: 'y'.repeat(500), decision: 'council', status: 'removed', removedReason: 'x'.repeat(300), sourceRev: REV + 1 }, 'remove', 'x'.repeat(300)))
   })
 })
@@ -302,7 +317,7 @@ describe('the roster deletion guard (MEMBER-013)', () => {
   })
   test('the widest import and the widest edit of one still fit with the guard in place', async () => {
     await guardState('active', ['p-deleted'])
-    const fields = addonAwardDoc({ item: 'x'.repeat(120), encounter: 'x'.repeat(120), awardNote: 'x'.repeat(500), sourceId: `addon-${'x'.repeat(94)}`, sourcePriority: 'x'.repeat(120), itemId: 100_000_000, sourceRev: 2 ** 53 - 2 })
+    const fields = addonAwardDoc({ item: 'x'.repeat(120), encounter: 'x'.repeat(120), awardNote: 'x'.repeat(500), sourceId: `addon-${'x'.repeat(94)}`, sourcePriority: 'x'.repeat(120), recordedBy: 'x'.repeat(60), itemId: 100_000_000, sourceRev: 2 ** 53 - 2 })
     await expectAllowed(importAward(dbFor('guildLeader'), 'guildLeader', fields), 'the widest import')
     await expectAllowed(fixAward(dbFor('guildLeader'), 'guildLeader', fields.sourceId, { recipient: rosterDoc(3).name, recipientId: PLAYER_3, awardedAt: '2026-12-10', awardNote: 'y'.repeat(500), decision: 'council', status: 'removed', removedReason: 'x'.repeat(300), sourceRev: 2 ** 53 - 1 }, 'remove', 'x'.repeat(300)), 'the widest edit')
   })
@@ -354,6 +369,33 @@ for (const who of RAID_STAFF as readonly Staff[]) {
       assert.equal(award?.sourceRev, REV + 1)
     })
 
+    // The importer's other addon writes (awardImport.ts planImport): a removal that also takes a field from the addon's copy, a restore of an award the
+    // app removed, and a change at the revision the app already took (a crash in the game), which leaves the revision as it is.
+    test('a removal in the addon that also takes its note is one removal, with the note and the revision in its entry', async () => {
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
+      const removal = { awardNote: 'Given to the wrong player', sourceRev: REV + 1, status: 'removed', removedReason: REMOVED_IN_ADDON }
+      await expectDenied(editRaw(dbFor(who), who, ADDON, removal, 'edit', REMOVED_IN_ADDON), 'logged as an edit, not a removal')
+      await expectAllowed(fixAward(dbFor(who), who, ADDON, removal, 'remove', REMOVED_IN_ADDON))
+      const logged = await stored(`auditLog/${entryId('award', ADDON, 2)}`)
+      assert.equal(logged?.action, 'remove')
+      assert.deepEqual([...(logged?.changed ?? [])].sort(), ['awardNote', 'removedReason', 'sourceRev', 'status'])
+    })
+
+    test('an award the app removed is restored by an addon copy that still has it, taking its revision', async () => {
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
+      await expectAllowed(fixAward(dbFor('raidLeader'), 'raidLeader', ADDON, { status: 'removed', removedReason: 'Entered twice' }, 'remove', 'Entered twice'), 'removed in the app')
+      await expectAllowed(fixAward(dbFor(who), who, ADDON, { status: 'active', removedReason: undefined, sourceRev: REV + 1 }, 'edit', CHANGED_BY_ADDON))
+      const award = await stored(`awards/${ADDON}`)
+      assert.deepEqual([award?.status, 'removedReason' in (award ?? {}), award?.sourceRev, award?.rev], ['active', false, REV + 1, 3])
+    })
+
+    test('a change at the revision the app already took leaves the revision as it is', async () => {
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
+      await expectAllowed(fixAward(dbFor(who), who, ADDON, { awardNote: 'Written after a crash' }, 'edit', CHANGED_BY_ADDON))
+      assert.equal((await stored(`awards/${ADDON}`))?.sourceRev, REV)
+      await expectDenied(editRaw(dbFor(who), who, ADDON, { sourceRev: REV }), 'the same revision written as a change')
+    })
+
     test('the revision never goes down, and never stays when an edit says it changed', async () => {
       await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'the import')
       await expectDenied(editRaw(dbFor(who), who, ADDON, { sourceRev: REV - 1 }), 'a lower revision')
@@ -390,6 +432,8 @@ for (const who of RAID_STAFF as readonly Staff[]) {
     test('where it came from cannot be changed, added or taken away', async () => {
       await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', sheetAwardDoc()), 'a spreadsheet row')
       await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc()), 'an addon row')
+      const MASTERED = 'addon-s-tpt2u0-q4tz-2'
+      await expectAllowed(importAward(dbFor('raidLeader'), 'raidLeader', addonAwardDoc({ sourceId: MASTERED, recordedBy: 'Garrick Vole' })), 'an addon row with Recorded by')
       const attempts: [string, string, DocumentData][] = [
         ['the kind', SHEET, { sourceKind: 'addon' }],
         ['the source id', SHEET, { sourceId: 'sheet-0123456789abcdef0123-2' }],
@@ -402,6 +446,8 @@ for (const who of RAID_STAFF as readonly Staff[]) {
         ['the item ID taken away', SHEET, { itemId: null }],
         ['the priority taken away', ADDON, { sourcePriority: null }],
         ['Recorded by added to an addon row', ADDON, { recordedBy: 'Jorren Ashvale' }],
+        ['an addon row\'s Recorded by', MASTERED, { recordedBy: 'Jorren Ashvale' }],
+        ['an addon row\'s Recorded by taken away', MASTERED, { recordedBy: null }],
         ['a priority added to a spreadsheet row', SHEET, { sourcePriority: 'pr-blade' }],
       ]
       for (const [what, id, changes] of attempts) await expectDenied(editRaw(dbFor(who), who, id, changes), what)

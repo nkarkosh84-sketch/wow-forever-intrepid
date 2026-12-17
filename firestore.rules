@@ -484,10 +484,11 @@ service cloud.firestore {
     // Where an imported award came from (LOOT-005, docs/design/award-import.md sections 4 and 6). `sourceKind` is the spreadsheet ('sheet') or the loot
     // master's addon ('addon'), and `sourceId` is the row's source id, which is also the award's document id: a second import of the same row meets the
     // award that is there, and a write to an existing award is an edit, which needs the next revision and an entry of its own, so it is refused. The two
-    // come together, and the id starts with the kind ('sheet-' or 'addon-') and fits an entry's targetId (100 characters). `recordedBy`, the leader who
-    // wrote a spreadsheet row (up to 60 characters), is for a spreadsheet row only. `sourceRev`, the revision of the addon's copy (a whole number of 1 or
-    // more, always there), and `sourcePriority`, the priority the addon names (reference text that never marks a line), are for an addon row only.
-    // `itemId`, the item's Wowhead id, may come with any manual award. None of them can be changed afterwards except `sourceRev` (validAwardEdit).
+    // come together, and the id starts with the kind ('sheet-' or 'addon-') and fits an entry's targetId (100 characters). `recordedBy` may come with
+    // either kind: the leader who wrote a spreadsheet row (up to 60 characters), or the loot master who made an addon award (its `master`, exchange-v0
+    // draft 9: 1 to 60 characters). `sourceRev`, the revision of the addon's copy (a whole number of 1 or more, always there), and `sourcePriority`, the
+    // priority the addon names (reference text that never marks a line), are for an addon row only. `itemId`, the item's Wowhead id, may come with any
+    // manual award. None of them can be changed afterwards except `sourceRev` (validAwardEdit): Recorded by can't be added to an award later.
     function validAwardSource(data, awardId) {
       return (!('itemId' in data) || validGameId(data.itemId))
         && ('sourceKind' in data
@@ -499,7 +500,7 @@ service cloud.firestore {
                 && (!('recordedBy' in data) || (data.recordedBy is string && data.recordedBy.size() <= 60))
               : data.sourceKind == 'addon'
                 && awardId.matches('^addon-[A-Za-z0-9_-]{1,94}$')
-                && !('recordedBy' in data)
+                && (!('recordedBy' in data) || (data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 60))
                 && validSourceRev(data.get('sourceRev', null))
                 && (!('sourcePriority' in data) || (data.sourcePriority is string && data.sourcePriority.size() <= 120)))
           : !('sourceId' in data) && !('sourceRev' in data) && !('sourcePriority' in data) && !('recordedBy' in data));
