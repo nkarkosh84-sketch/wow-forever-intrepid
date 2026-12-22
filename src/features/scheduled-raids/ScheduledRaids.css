@@ -40,13 +40,13 @@
 .scheduled-workbench .team-overflow-list strong { color: #183d2a; font-size: 13px; font-weight: 750; }
 .scheduled-workbench .confirm-lineup-button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; width: 78px; height: 26px; padding: 0 5px; border: 1px solid #42a76b; border-radius: 4px; color: #276b3e; background: #f0faf2; font: inherit; font-size: 8px; font-weight: 600; line-height: 1; cursor: pointer; }
 .scheduled-workbench .confirm-lineup-button:hover:not(:disabled) { border-color: #27864e; background: #dcf2e1; }
-.scheduled-workbench .confirm-lineup-button.confirmed { border-color: #348a52; color: #164c2e; background: #dff4e4; }
+.scheduled-workbench .confirm-lineup-button.confirmed { border-color: transparent; color: #276b3e; background: transparent; }
 .scheduled-workbench .confirm-lineup-button.full { border-color: #b7c1c8; color: #667783; background: #e7ecef; }
 .scheduled-workbench .confirm-lineup-button:disabled { cursor: default; }
 :root[data-theme='dark'] .scheduled-workbench .team-overflow-list { border-color: #528767; border-left-color: #63cf8a; color: #e0f3e5; background: #1f4336; }
 :root[data-theme='dark'] .scheduled-workbench .team-overflow-list strong { color: #fff; }
 :root[data-theme='dark'] .scheduled-workbench .confirm-lineup-button { border-color: #63cf8a; color: #c9f3d4; background: #193d2d; }
-:root[data-theme='dark'] .scheduled-workbench .confirm-lineup-button.confirmed { border-color: #63cf8a; color: #f0fff4; background: #24553a; }
+:root[data-theme='dark'] .scheduled-workbench .confirm-lineup-button.confirmed { border-color: transparent; color: #63cf8a; background: transparent; }
 :root[data-theme='dark'] .scheduled-workbench .confirm-lineup-button.full { border-color: #586976; color: #b0bec8; background: #2b3944; }
 @container (max-width: 260px) {
   .scheduled-workbench .roster-pool-member:has(.move-team-select) { grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 4px; }
