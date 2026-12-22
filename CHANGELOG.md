@@ -6,10 +6,16 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
-- **Scheduled Raids:** leaders can confirm a pending team member into the active lineup with one click; active placements show as confirmed, and full teams disable further promotions. Assigning bench or unassigned also resolves a lineup decision. Sign-up Accept responses read **Accepted**, and lineup-decision summaries are more prominent. (UX-014)
-- **Import awards** also takes the loot master's awards string from the addon, pasted into the same box, and shows that loot master as Recorded by. Awards the addon changed or removed after an import show as changes for you to accept or keep, and an older copy is never saved. (LOOT-005)
-- **Scheduled Raids:** explicitly unassigning a standing-overflow character keeps it unassigned after standing team and scheduled roster reconciliation. Moving it back to a team or bench remains available to raid leaders. (RAID-023)
-- **Scheduled Raids:** team members awaiting lineup decisions appear as full character rows under their team, with the number over raid size shown separately. They no longer duplicate into Available Roster. Active placements remain capped and leader-controlled. (RAID-023)
+
+## 2026-12-22 - 83215e3
+
+Refresh open tabs to load the update.
+
+- **Scheduled Raids:** pending overflow members now have a clear **Confirm** control. Active lineup count, pending decisions and over-raid-size warnings are shown inline; the warning appears only when needed. Confirmed members display a green check, Accept responses read **Accepted**, and overflow can be moved to bench or unassigned without changing standing assignments. (UX-014, RAID-023)
+- **Scheduled Raids:** unassigning a standing-overflow member remains in effect after standing-team reconciliation. Members awaiting lineup decisions remain visible under their team and do not duplicate into Available Roster. (RAID-023)
+- **Import awards:** leaders can paste the addon’s awards string into the existing import flow. The preview shows the addon loot master as Recorded by and handles newer, stale, changed and removed awards before saving. (LOOT-005)
+
+Verified production deployment of PR #238, #251 and #253 in commit 83215e3. Build and lint passed; 1,928 unit tests and 2,785 rules/server tests passed, with all PR CI checks green. Firestore indexes were deployed and verified READY, including the `raids.startsAt` collection-group index. Cloud Functions were unchanged; Firestore rules deployed; Storage rules were already current. Hosting returned HTTP 200 and the published assets contain the new labels and warning colors. Local UI review used invented emulator data only; no production lineup or award data was changed. The in-game addon export and RCLootCouncil-style CSV remain open under LOOT-005. Discord publication was not performed.
 
 ## 2026-12-13 - e679b52
 
