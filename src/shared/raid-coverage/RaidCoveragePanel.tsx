@@ -63,7 +63,7 @@ export function RaidCoveragePanel({ view, teams, groupNames, players, assignment
 
   return <details className="cov-panel">
     <summary className="cov-summary">
-      <span className="cov-title">Buff and debuff coverage</span>
+      <span className="cov-title">Buff and Debuff Coverage</span>
       <span className="cov-counts">{summaryText(report)}</span>
     </summary>
     <div className="cov-body">

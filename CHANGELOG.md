@@ -6,6 +6,7 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Scheduled Raids:** leaders can confirm a pending team member into the active lineup with one click; active placements show as confirmed, and full teams disable further promotions. Assigning bench or unassigned also resolves a lineup decision. Sign-up Accept responses read **Accepted**, and lineup-decision summaries are more prominent. (UX-014)
 - **Import awards** also takes the loot master's awards string from the addon, pasted into the same box, and shows that loot master as Recorded by. Awards the addon changed or removed after an import show as changes for you to accept or keep, and an older copy is never saved. (LOOT-005)
 - **Scheduled Raids:** explicitly unassigning a standing-overflow character keeps it unassigned after standing team and scheduled roster reconciliation. Moving it back to a team or bench remains available to raid leaders. (RAID-023)
 - **Scheduled Raids:** team members awaiting lineup decisions appear as full character rows under their team, with the number over raid size shown separately. They no longer duplicate into Available Roster. Active placements remain capped and leader-controlled. (RAID-023)
