@@ -6,6 +6,8 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Raid History:** leaders can review provisional participation from starting lineups, with separate bench and unplaced counts, per-character raid details, days since the last captured bench, and missing snapshots marked unknown. Earlier raids can be included with a warning. (RAID-005)
+
 
 ## 2026-12-22 - 83215e3
 
