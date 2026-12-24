@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { Timestamp } from 'firebase/firestore'
+import { DEFAULT_PARTICIPATION_START, daysSinceCapturedBench, formatParticipation, matchesParticipationCharacter, participationAppearances, participationCharacter, participationDateRange, participationRaidDetails, provisionalParticipation, selectParticipationRows } from '../../src/features/raid-history/participation.ts'
 import {
   buildSnapshotEntries,
   buildSnapshotInvitationRows,
@@ -77,6 +78,112 @@ function lineup(size: 10 | 20 | 40, teamCharacters: Record<string, string[]> = {
 const teams = (entries: SnapshotEntry[]) => entries.filter((entry): entry is SnapshotReport => entry.kind === 'team')
 
 describe('published raid history helpers', () => {
+  it('builds inclusive date presets across month, year and leap-day boundaries', () => {
+    assert.deepEqual(participationDateRange('2027-01-10', 30), { start: '2026-12-12', end: '2027-01-10' })
+    assert.deepEqual(participationDateRange('2024-03-10', 60), { start: '2024-01-11', end: '2024-03-10' })
+    assert.deepEqual(participationDateRange('2026-03-10', 90), { start: '2025-12-11', end: '2026-03-10' })
+  })
+  it('shows each raid independently and calculates calendar days from the latest captured bench', () => {
+    const row = { key: 'account:a', mainId: 'main', name: 'Aster', raided: 1, benched: 1, notPlaced: 0 }
+    const details = participationRaidDetails([
+      { raidId: 'old', name: 'Old raid', date: '2026-03-07', rows: [row] },
+      { raidId: 'mixed', name: 'Mixed raid', date: '2026-03-08', rows: [row] },
+      { raidId: 'missing', name: 'Missing snapshot', date: '2026-03-09', rows: null },
+      { raidId: 'unrecorded', name: 'No record', date: '2026-03-10', rows: [] },
+      { raidId: 'future', name: 'Future raid', date: '2026-03-20', rows: [row] },
+      { raidId: 'invalid', name: 'Invalid date', date: '2026-02-31', rows: [row] },
+    ], row.key)
+    assert.deepEqual(details.find((detail) => detail.raidId === 'mixed')?.statuses, ['Raided', 'Benched'])
+    assert.deepEqual(details.find((detail) => detail.raidId === 'missing')?.statuses, ['Unknown'])
+    assert.deepEqual(details.find((detail) => detail.raidId === 'unrecorded')?.statuses, ['No Captured Record'])
+    assert.equal(daysSinceCapturedBench(details, '2026-03-10'), 2)
+    assert.equal(daysSinceCapturedBench(details, '2026-03-08'), 0)
+    assert.equal(daysSinceCapturedBench(details, 'bad-date'), null)
+    assert.equal(daysSinceCapturedBench(participationRaidDetails([{ raidId: 'none', name: 'No record', date: '2026-03-10', rows: [] }], row.key), '2026-03-10'), null)
+  })
+  it('filters by the matching current or captured main class and role without guessing unknowns', () => {
+    const row = { key: 'main:a', mainId: 'a', name: 'Aster Vale', raided: 1, benched: 0, notPlaced: 0 }
+    const captured = { name: 'Aster', surname: 'Vale', className: 'Warrior', role: 'Tank' }
+    const current = { ...captured, className: 'Paladin', role: 'Healer' }
+    assert.equal(participationCharacter(row, current, captured), current)
+    assert.equal(participationCharacter(row, { ...current, name: 'Lark' }, captured), captured)
+    assert.equal(participationCharacter(row, { ...current, name: 'Lark' }), undefined)
+    assert.equal(matchesParticipationCharacter(captured, 'Warrior', 'Tank'), true)
+    assert.equal(matchesParticipationCharacter(captured, 'Warrior', 'Healer'), false)
+    assert.equal(matchesParticipationCharacter(undefined, '', ''), true)
+    assert.equal(matchesParticipationCharacter(undefined, '__unknown', '__unknown'), true)
+    assert.equal(matchesParticipationCharacter(captured, '__unknown', ''), false)
+  })
+  it('formats participation against captured raid totals and filters and sorts each column without modifying rows', () => {
+    assert.equal(formatParticipation(1, 3), '1/3 (33%)')
+    assert.equal(formatParticipation(0, 0), '0/0 (N/A)')
+    const rows = [
+      { key: 'a', mainId: 'a', name: 'Aster', raided: 1, benched: 0, notPlaced: 1 },
+      { key: 'b', mainId: 'b', name: 'Briar', raided: 0, benched: 1, notPlaced: 0 },
+    ]
+    const all = { raided: 'all', benched: 'all', notPlaced: 'all' } as const
+    assert.deepEqual(selectParticipationRows(rows, '', all, { key: 'raided', direction: 'asc' }).map((row) => row.name), ['Briar', 'Aster'])
+    assert.deepEqual(selectParticipationRows(rows, '', { ...all, benched: 'with' }, { key: 'name', direction: 'asc' }).map((row) => row.name), ['Briar'])
+    assert.deepEqual(selectParticipationRows(rows, 'AST', { ...all, notPlaced: 'without' }, { key: 'name', direction: 'asc' }), [])
+    const benchDays = new Map([['a', null], ['b', 3]])
+    assert.deepEqual(selectParticipationRows(rows, '', all, { key: 'daysSinceBenched', direction: 'asc' }, benchDays).map((row) => row.name), ['Briar', 'Aster'])
+    assert.deepEqual(selectParticipationRows(rows, '', all, { key: 'daysSinceBenched', direction: 'desc' }, benchDays).map((row) => row.name), ['Briar', 'Aster'])
+    const datedRows = [...rows, { key: 'c', mainId: 'c', name: 'Cedar', raided: 0, benched: 1, notPlaced: 0 }]
+    const datedBenchDays = new Map([['a', null], ['b', 3], ['c', 8]])
+    assert.deepEqual(selectParticipationRows(datedRows, '', all, { key: 'daysSinceBenched', direction: 'asc' }, datedBenchDays).map((row) => row.name), ['Briar', 'Cedar', 'Aster'])
+    assert.deepEqual(selectParticipationRows(datedRows, '', all, { key: 'daysSinceBenched', direction: 'desc' }, datedBenchDays).map((row) => row.name), ['Cedar', 'Briar', 'Aster'])
+    assert.deepEqual(rows.map((row) => row.name), ['Aster', 'Briar'])
+  })
+  it('counts provisional placements once per raid, rolls alts up to mains, and separates bench and unplaced invitees', () => {
+    const main = readSnapshotCharacter('main', { id: 'main', name: 'Aster', surname: 'Vale', className: 'Warrior', specialization: 'Arms', role: 'Melee', mainId: null, accountUid: 'account-a', placements: [] })
+    const alt = readSnapshotCharacter('alt', { id: 'alt', name: 'Lark', surname: null, className: 'Druid', specialization: 'Restoration', role: 'Healer', mainId: 'main', accountUid: null, placements: [] })
+    const reserve = readSnapshotCharacter('reserve', { id: 'reserve', name: 'Briar', surname: null, className: 'Priest', specialization: 'Holy', role: 'Healer', mainId: null, accountUid: 'account-b', placements: [] })
+    const invitation = (uid: string, character: typeof main) => ({ account: { uid, displayName: null, invited: true, invitationOrder: 0, invitationMainId: character.id, signup: null }, invitationCharacter: character, signupCharacter: null })
+    const roster = (team: typeof main[], bench: typeof main[]) => ({ team, bench, notWritten: { team: 0, bench: 0 } })
+    const appearances = participationAppearances([{ raidId: 'appearance', rosters: [roster([alt], [reserve])], invitations: [invitation('account-a', main)] }])
+    assert.equal(appearances.get('main')?.className, 'Warrior')
+    assert.equal(appearances.get('alt')?.className, 'Druid')
+    assert.equal(appearances.get('missing-main'), undefined)
+    const result = provisionalParticipation([
+      { raidId: 'raid-one', rosters: [roster([alt], [reserve]), roster([main], [reserve])], invitations: [invitation('account-a', main), invitation('account-b', reserve)] },
+      { raidId: 'raid-two', rosters: [roster([], [])], invitations: [invitation('account-a', main)] },
+    ])
+    assert.equal(DEFAULT_PARTICIPATION_START, '2026-12-22')
+    assert.deepEqual(result, [
+      { key: 'account:account-a', mainId: 'main', name: 'Aster Vale', raided: 1, benched: 0, notPlaced: 1 },
+      { key: 'account:account-b', mainId: 'reserve', name: 'Briar', raided: 0, benched: 1, notPlaced: 0 },
+    ])
+    assert.deepEqual(selectParticipationRows(result, 'Vale', { raided: 'all', benched: 'all', notPlaced: 'all' }, { key: 'name', direction: 'asc' }).map((row) => row.name), ['Aster Vale'])
+    assert.throws(() => provisionalParticipation([{ raidId: 'same', rosters: [], invitations: [] }, { raidId: 'same', rosters: [], invitations: [] }]))
+    assert.deepEqual(provisionalParticipation([{ raidId: 'alt-only', rosters: [roster([alt], [])], invitations: [] }]), [
+      { key: 'main:main', mainId: 'main', name: 'Unknown Main', raided: 1, benched: 0, notPlaced: 0 },
+    ])
+    assert.deepEqual(provisionalParticipation([
+      { raidId: 'alt-only', rosters: [roster([alt], [])], invitations: [] },
+      { raidId: 'main-known', rosters: [roster([main], [])], invitations: [] },
+    ]), [
+      { key: 'account:account-a', mainId: 'main', name: 'Aster Vale', raided: 1, benched: 0, notPlaced: 0 },
+      { key: 'main:main', mainId: 'main', name: 'Unknown Main', raided: 1, benched: 0, notPlaced: 0 },
+    ])
+    const promoted = { ...alt, mainId: null, accountUid: 'account-a' }
+    assert.deepEqual(provisionalParticipation([
+      { raidId: 'before-promotion', rosters: [roster([main], [])], invitations: [invitation('account-a', main)] },
+      { raidId: 'after-promotion', rosters: [roster([promoted], [])], invitations: [invitation('account-a', promoted)] },
+    ]), [{ key: 'account:account-a', mainId: 'main', name: 'Aster Vale', raided: 2, benched: 0, notPlaced: 0 }])
+    assert.deepEqual(provisionalParticipation([
+      { raidId: 'mixed', rosters: [roster([main], []), roster([], [alt])], invitations: [invitation('account-a', main)] },
+    ]), [{ key: 'account:account-a', mainId: 'main', name: 'Aster Vale', raided: 1, benched: 1, notPlaced: 0 }])
+    const legacy = { ...main, mainId: undefined }
+    assert.throws(() => provisionalParticipation([{ raidId: 'legacy', rosters: [roster([legacy], [])], invitations: [] }]), /identity cannot be resolved/)
+    assert.equal(provisionalParticipation([{ raidId: 'legacy-invited', rosters: [roster([legacy], [])], invitations: [invitation('account-a', legacy)] }])[0].raided, 1)
+    assert.throws(() => provisionalParticipation([{ raidId: 'partial', rosters: [{ ...roster([], []), notWritten: { team: 1, bench: 0 } }], invitations: [] }]), /roster is incomplete/)
+    assert.throws(() => provisionalParticipation([{ raidId: 'missing-invitee', rosters: [], invitations: [{ ...invitation('account-a', main), invitationCharacter: null }] }]), /invitation is incomplete/)
+    assert.deepEqual(provisionalParticipation([], [
+      { id: 'linked', name: 'Cedar', surname: 'Grove', linkedUid: 'account-c' },
+      { id: 'unlinked', name: 'Dawn' },
+      { id: 'linked-alt', name: 'Ember', linkedUid: 'account-c', mainId: 'linked' },
+    ]), [{ key: 'account:account-c', mainId: 'linked', name: 'Cedar Grove', raided: 0, benched: 0, notPlaced: 0 }])
+  })
   it('reads and reports additional captured teams without changing legacy teams', () => {
     const key = `custom-10-${'a'.repeat(32)}`
     const extra = { key, name: 'Fifth team', characterIds: ['extra'] }
@@ -151,12 +258,14 @@ describe('published raid history helpers', () => {
     })
     const alt = readSnapshotCharacter('char-alt', {
       id: 'char-alt', name: 'Lark', surname: null, className: 'Druid', specialization: 'Restoration', role: 'Healer',
-      accountUid: 'account-a', placements: [],
+      mainId: 'char-main', accountUid: 'account-a', placements: [],
     })
     const [row] = buildSnapshotInvitationRows([account], new Map([[main.id, main], [alt.id, alt]]))
     assert.equal(row.account.displayName, 'Aster Vale')
     assert.equal(row.invitationCharacter?.id, 'char-main')
     assert.equal(row.signupCharacter?.id, 'char-alt')
+    assert.equal(row.signupCharacter?.mainId, 'char-main')
+    assert.equal(row.invitationCharacter?.mainId, undefined)
     assert.equal(row.account.signup?.status, 'bench')
     assert.equal(row.account.signup?.benchKind, 'self')
   })

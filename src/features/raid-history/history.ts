@@ -97,6 +97,7 @@ export type SnapshotCharacter = {
   className: string | null
   specialization: string | null
   role: string | null
+  mainId?: string | null
   accountUid: string | null
   placements: SnapshotPlacement[]
 }
@@ -338,6 +339,7 @@ export function readSnapshotCharacter(id: string, value: unknown): SnapshotChara
     className: nullableString(value.className, `${id} class`),
     specialization: nullableString(value.specialization, `${id} specialization`),
     role: nullableString(value.role, `${id} role`),
+    ...(value.mainId !== undefined ? { mainId: value.mainId === null ? null : requiredString(value.mainId, `${id} main link`) } : {}),
     accountUid: nullableString(value.accountUid, `${id} account link`),
     placements,
   }
