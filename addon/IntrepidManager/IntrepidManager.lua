@@ -114,7 +114,7 @@ end
 
 -- The view-model of the import window: the night the addon has, and whether a session blocks a new one.
 local function importModel()
-  return { current = getExchange().nightText(), sessionOpen = council ~= nil and council.sessionOpen() }
+  return { current = getExchange().nightText(), held = getExchange().night(), sessionOpen = council ~= nil and council.sessionOpen() }
 end
 
 -- The awards this client saw in other loot masters' sessions (core/Seen), for the loot history: a raider's history is these.
@@ -130,12 +130,40 @@ local function getSeen()
   return seenStore
 end
 
+-- The files 0.0.41 added (core/PriorityView.lua, net/PrioSync.lua): a /reload after installing over 0.0.40 does not load them (only
+-- a restart of the game does), so everything that uses them asks first, and the rest of the addon works without them.
+local RESTART = "restart the game to finish installing this build: a /reload does not load its new files (the Priorities tab and the priority sync wait until then)."
+local function newFilesLoaded() return ns.PriorityView ~= nil and ns.Net ~= nil and ns.Net.PrioSync ~= nil end
+
 -- Who this player is to the windows (game/CouncilSession's audience): the loot master's tools show for the council's guild rank and
--- higher, or a session of their own. When the session cannot say, everything shows.
+-- higher, or a session of their own. When the session cannot say, everything shows. `priorities`: whether the Priorities tab shows
+-- (core/PriorityView.access, by guild rank: who sees the guild's priorities is the maintainer's decision; never without the file).
 local function audience()
   local ok, answer = pcall(function() return council and council.audience() end)
-  if ok and type(answer) == "table" then return answer end
-  return { lootMaster = true }
+  if not (ok and type(answer) == "table") then answer = { lootMaster = true, byRank = true } end
+  local View = ns.PriorityView
+  answer.priorities = View ~= nil and View.access(answer.byRank == true).see or false
+  return answer
+end
+
+-- The view-model of the Priorities tab: the night the addon has, as core/PriorityView shows it to this player, for the window's
+-- choices (`state`: the zone, the checkboxes and the closed headings, as PriorityView.rows takes them).
+local function prioritiesModel(state)
+  local View = ns.PriorityView
+  if not View then return { headline = "" } end
+  local access = View.access(audience().byRank == true)
+  if not access.see then return { headline = "", view = View.rows(nil) } end
+  local night = getExchange().night()
+  -- a night a build before 0.0.44 imported kept no zone names: read them once from the copy's text it keeps
+  pcall(ns.Night.zonesFromText, night)
+  local okName, me = pcall(GetUnitName, "player", true)
+  -- (today's year in local time, as the loot history has it: a received date of another year shows its year)
+  local okToday, today = pcall(date, "*t")
+  local year = okToday and type(today) == "table" and today.year or nil
+  return {
+    headline = View.headline(night, GetServerTime()),
+    view = View.rows(night, { notes = access.notes, me = okName and me or nil, year = year }, state),
+  }
 end
 
 -- The view-model of the loot history window (ui/HistoryWindow): every award of the log, every award seen and every practice award,
@@ -225,6 +253,9 @@ end
 
 -- /im session [add, bags, bag, list, remove, start, results, end, decided], /im respond <item> <bis, up, os or pass> [note], /im offers: the council
 -- session (game/CouncilSession.lua). Every client listens for offers from the moment the addon loads (see ADDON_LOADED below).
+local getSync -- (below: the priority sync, told of every import)
+local councilWindows -- the windows of the loot session and the main window (below)
+
 local function getCouncil()
   if not council then
     IntrepidManagerDB = IntrepidManagerDB or {}
@@ -233,6 +264,38 @@ local function getCouncil()
     })
   end
   return council
+end
+
+-- The priority sync (net/PrioSync.lua, ADDON-004 as proposed): the copy of the night this addon holds goes to the guildmates who hold
+-- an older one, and a newer one an officer holds comes in, by addon messages. The copy's text (the night string as it was pasted or
+-- came in) is kept with the night, so it can be passed on. /im sync says what it knows. Nil until the game is restarted after
+-- installing over 0.0.40 (newFilesLoaded).
+local prioSync
+local function keepText(text)
+  if type(IntrepidManagerDB) == "table" and type(IntrepidManagerDB.night) == "table" then IntrepidManagerDB.night.text = text end
+end
+function getSync()
+  if not newFilesLoaded() then return nil end
+  if not prioSync then
+    prioSync = ns.Net.PrioSync.new({
+      out = out,
+      held = function()
+        local night = IntrepidManagerDB and IntrepidManagerDB.night
+        if type(night) ~= "table" then return nil end
+        return { id = night.id, at = night.at, text = night.text, importedAt = night.importedAt }
+      end,
+      officer = function(name) return getCouncil().atCouncilRank(name) end,
+      import = function(text, result)
+        local answer = getExchange().importNight(result, true)
+        if answer.ok then
+          keepText(text)
+          if councilWindows then pcall(councilWindows.main.repaint) end
+        end
+        return answer
+      end,
+    })
+  end
+  return prioSync
 end
 
 -- The names Change winner offers in the loot history (ui/HistoryWindow): the night's roster (full names only), the group now and
@@ -343,8 +406,8 @@ end
 -- The main window has a tab for each part of the addon: the loot master's session panel, the loot history and the version list are
 -- docked in its tabs (they open the main window on their tab), while the import, export, drops, answer, voting, bag picker and confirm
 -- windows stay windows of their own, and so does the question at the start of a session (what its awards are filed under).
-local councilWindows
-local dropsChoice, dropsModel -- the drops window's choice and view-model (/im drops, below)
+-- (councilWindows is declared above the priority sync, which repaints the main window when a copy comes in)
+local dropsChoice, dropsModel, repaintDrops -- the drops window's choice, view-model and repaint (/im drops, below)
 local runDrops, deskModel, openExport, setMinimapShown -- (below)
 -- The main window is new in 0.0.29 and not seen in the game yet. If the game refuses something in it, it is replaced by this stand-in:
 -- the loot session, history and version windows then open as windows of their own, as in 0.0.28, /im opens the loot session window
@@ -383,6 +446,7 @@ local function getCouncilWindows()
       group = function() windows.versions.update(session.versionsModel()) end,
     },
     deskModel = function() return deskModel() end,
+    prioritiesModel = function(state) return prioritiesModel(state) end,
     importNight = function() windows.import.open(importModel()) end,
     exportAwards = function() openExport() end,
     drops = function() runDrops("") end,
@@ -447,8 +511,13 @@ local function getCouncilWindows()
   })
   -- The night from the Raid Desk, and the awards back to it (docs/spec/exchange-v0.md). The import window shows the new night at once.
   windows.import = ns.UI.ImportWindow.new(kit, {
-    import = function(_, result)
+    import = function(text, result)
       local answer = getExchange().importNight(result)
+      if answer.ok then
+        keepText(text)
+        local sync = getSync()
+        if sync then pcall(sync.imported) end -- (the guild hears of the new copy)
+      end
       windows.import.update(importModel())
       windows.main.repaint() -- the Raid Desk tab, when it is on screen, says which night the addon has now
       return answer
@@ -473,9 +542,20 @@ local function getCouncilWindows()
     edit = function(action, row, value, done) historyEdit(windows, action, row, value, done) end,
     group = function(action, pick, done) historyGroup(windows, action, pick, done) end,
   }, { dock = windows.main.dock("history") })
+  -- The drops window's boxes change the choice (kept in memory for the game session) and the string at once.
   windows.drops = ns.UI.DropsWindow.new(kit, {
     journal = function(on)
       dropsChoice.includeJournal = on
+      windows.drops.update(dropsModel())
+    end,
+    logZones = function(on)
+      dropsChoice.logZones = on
+      windows.drops.update(dropsModel())
+    end,
+    dungeon = function(name, on)
+      if type(name) ~= "string" then return end
+      dropsChoice.dungeons[name] = on and true or nil
+      if dropsChoice.typed == name then dropsChoice.typed = false end -- the loot master's own tick now: remembered
       windows.drops.update(dropsModel())
     end,
   })
@@ -522,9 +602,11 @@ local function wireCouncilWindows()
     repaintPanel()
     if councilWindows and councilWindows.voting.isShown() then councilWindows.voting.update(session.votingModel()) end
   end
-  -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank.
+  -- A session of our own began or went (the loot master's tabs follow it), or the guild told the player's rank. The drops window,
+  -- when it is on screen, shows or hides its DungeonJournal picker with them (repaintDrops, below).
   local function refreshTabs()
     if councilWindows then councilWindows.main.refreshTabs() end
+    repaintDrops()
   end
   hooks.onQueueChanged = function()
     refreshTabs()
@@ -597,10 +679,22 @@ local function wireCouncilWindows()
 end
 
 -- /im drops [list, all, <numbers> or dj <dungeon>]: the drops string for the Raid Desk's drop list import (core/Drops.lua), in the drops
--- window. Which zones it holds is remembered until the next /im drops.
-local DROPS_NOTICE = "The Raid Desk can't import drops strings yet."
+-- window. Which of the drop log's zones it holds is remembered until the next /im drops. The window's boxes are remembered for the
+-- game session, in memory only (never in the saved variables): whether the drop log's zones are in the string (logZones: ticked again
+-- by /im drops, all, <numbers> and Drop list; /im drops dj clears it), "Add DungeonJournal's lists" (includeJournal) and the dungeons
+-- ticked in the DungeonJournal picker (dungeons: the journal's name -> true; /im drops dj ticks its dungeon alone). The dungeons ticked
+-- go into the string while the picker shows, and without it only after /im drops dj (typed: that dungeon's name): a player who sees no
+-- picker gets the window as it was before it. The dungeon /im drops dj ticked is for its window only, as before the picker: the next
+-- /im drops, all, <numbers> or Drop list clears it again, unless its line in the picker was clicked since.
 local DAY = 86400
-dropsChoice = { days = 7, scope = "seen in the last 7 days", includeJournal = false }
+local LAST_DAYS = "seen in the last 7 days"
+dropsChoice = { days = 7, scope = LAST_DAYS, includeJournal = false, logZones = true, dungeons = {}, typed = false }
+
+-- Whether the drops window shows its DungeonJournal picker: to the loot master's tools (the Raid Desk tab's audience: the council's
+-- guild rank, Officer Alt, or higher, or a session of their own), when DungeonJournal is loaded.
+local function dropsPicker(dj)
+  return dj.available() and audience().lootMaster == true
+end
 
 local function journalOptions(dj)
   return { version = dj.version(), zoneFor = function(name)
@@ -609,28 +703,54 @@ local function journalOptions(dj)
   end }
 end
 
+-- Whether the drops window was last built with its picker (repaintDrops).
+local dropsPickerBuilt = false
+
+-- The drops window's view-model: the drop log's zones (unless left out), the dungeons ticked as zones of their own (A to Z, after
+-- them), and the picker's lines when the picker shows.
 function dropsModel()
   local dj = getJournal()
   local at = GetServerTime()
+  local journalOn = dj.available()
+  local picker = dropsPicker(dj)
+  dropsPickerBuilt = picker
+  local lines = ns.Drops.journalRows(journalOn and dj.dungeons() or {}, dropsChoice.dungeons)
+  local extra = {}
+  for _, line in ipairs(lines) do
+    local zone = (picker or dropsChoice.typed) and line.ticked and dj.zone(line.name)
+    if zone then extra[#extra + 1] = zone end
+  end
+  local keys = dropsChoice.keys
+  if not dropsChoice.logZones then keys = {} end
   local options = {
     at = at, id = ns.Ids.dropsId(at, random), version = addonVersion(),
     dateOf = function(t) return date("!%Y-%m-%d", t) end,
-    keys = dropsChoice.keys, extra = dropsChoice.extra,
+    keys = keys, extra = extra,
   }
-  if not options.keys and dropsChoice.days then options.since = at - dropsChoice.days * DAY end
-  local journalOn = dj.available()
-  if journalOn and (dropsChoice.includeJournal or dropsChoice.extra) then
+  if not keys and dropsChoice.days then options.since = at - dropsChoice.days * DAY end
+  if journalOn and (dropsChoice.includeJournal or #extra > 0) then
     options.journal = journalOptions(dj)
     if not dropsChoice.includeJournal then options.journal.zoneFor = nil end
   end
   pcall(getDropLog().settle, at) -- the corpses held for their rolls longer than the wait count as creatures now
   local model, counts = ns.Drops.build(getDropLog().store(), options)
   local vm = {
-    zones = counts.zones, sources = counts.sources, seen = counts.seen, journal = counts.journal, scope = dropsChoice.scope,
-    journalAvailable = journalOn, includeJournal = dropsChoice.includeJournal and journalOn, notice = DROPS_NOTICE,
+    zones = counts.zones - counts.dungeons, dungeons = counts.dungeons, sources = counts.sources, seen = counts.seen,
+    journal = counts.journal, scope = dropsChoice.scope, logZones = dropsChoice.logZones,
+    journalAvailable = journalOn, includeJournal = dropsChoice.includeJournal and journalOn,
+    picker = picker and lines or nil,
   }
   if counts.zones > 0 then vm.text = ns.Drops.encode(model) end
   return vm
+end
+
+-- The player's audience may have changed (a session of their own began or went, or the guild told the rank): the drops window on
+-- screen is built again only when its picker shows or goes. Otherwise it keeps its string, so that a queue change does not take the
+-- loot master's selection of the string away.
+function repaintDrops()
+  if councilWindows and councilWindows.drops.isShown() and dropsPicker(getJournal()) ~= dropsPickerBuilt then
+    councilWindows.drops.update(dropsModel())
+  end
 end
 
 local function openDrops()
@@ -657,10 +777,16 @@ function runDrops(argument)
     out("/im drops 1 3 exports those zones; /im drops all exports every zone.")
     return
   end
+  -- The drop log's zones, ticked again (the dungeons ticked in the picker stay ticked; without the picker they stay out of the
+  -- string), and the dungeon /im drops dj ticked cleared again.
+  local function logZones(keys, days, scope)
+    if dropsChoice.typed then dropsChoice.dungeons[dropsChoice.typed] = nil end
+    dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = keys, days, scope, true, false
+  end
   if word == "" then
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = nil, nil, 7, "seen in the last 7 days"
+    logZones(nil, 7, LAST_DAYS)
   elseif word == "all" then
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = nil, nil, nil, "(all of them)"
+    logZones(nil, nil, "(all of them)")
   elseif word == "dj" then
     local dj = getJournal()
     if not dj.available() then
@@ -673,7 +799,9 @@ function runDrops(argument)
       out("DungeonJournal has no dungeon called '" .. string.sub(string.gsub(rest, "|", ""), 1, 40) .. "'. /im dj list shows them.")
       return
     end
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = {}, { zone }, nil, "from DungeonJournal"
+    -- that dungeon alone, as before the picker; ticking the drop log's box adds the zones of the last 7 days
+    dropsChoice.keys, dropsChoice.days, dropsChoice.scope, dropsChoice.logZones, dropsChoice.typed = nil, 7, LAST_DAYS, false, found
+    dropsChoice.dungeons = { [found] = true }
   elseif string.find(text, "^[%d%s,]+$") then
     local keys = {}
     for n in string.gmatch(text, "%d+") do
@@ -684,7 +812,7 @@ function runDrops(argument)
       end
       keys[#keys + 1] = zone.key
     end
-    dropsChoice.keys, dropsChoice.extra, dropsChoice.days, dropsChoice.scope = keys, nil, nil, "picked"
+    logZones(keys, nil, "picked")
   else
     out("/im drops exports the zones seen in the last 7 days; /im drops list numbers the zones; /im drops 1 3 exports those; /im drops all every zone; /im drops dj <dungeon> DungeonJournal's list of one dungeon.")
     return
@@ -794,12 +922,12 @@ end
 -- is also in the main window. A raider (not the council's guild rank or higher, and no session of their own) is told only the commands
 -- a raider uses; the others still work.
 local function raiderHelpText()
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: History, Priorities, Group and Settings), /im show (opens it), /im help (this list), /im version, /im offers (what is on offer), /im respond <item> <bis, up, os or pass> [note], /im votes (the voting window), /im council, /im versions, /im history [words], /im sync (your copy of the priorities)"
 end
 
 local function helpText()
   if not audience().lootMaster then return raiderHelpText() end
-  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats]"
+  return "version " .. addonVersion() .. ". Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version, /im selftest [label], /im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect, /im msgtest [run, guild, stop or clear], /im loot [give, sweep or stop], /im rolltest [pass, need, arm, confirm, off, optout, method or report], /im session [add, bags, start, results, end or decided], /im respond, /im offers, /im vote <item> <name>, /im votes, /im council, /im award <item> <name>, /im trade <name>, /im versions, /im import, /im export, /im dj [list], /im drops [list, all, <numbers> or dj <dungeon>], /im history [words or stats], /im sync [send]"
 end
 
 -- The key binding (Bindings.xml) and the minimap button: the main window opens on the tab picked last, or closes. The names the game's
@@ -865,6 +993,16 @@ local function handle(input)
     getMsgTest().command(argument)
   elseif command == "rolltest" then
     getRollTest().command(argument)
+  elseif command == "sync" then
+    local sync = getSync()
+    if not sync then
+      out(RESTART)
+    elseif argument == "send" then
+      sync.imported()
+      out("the guild hears in a few seconds which copy of the priorities you hold.")
+    else
+      for _, line in ipairs(sync.status(GetServerTime())) do out(line) end
+    end
   elseif command == "loot" then
     getLoot().command(argument)
   elseif command == "session" then
@@ -945,5 +1083,11 @@ frame:SetScript("OnEvent", function(_, event, name, reloading)
       wireCouncilWindows()
     end)
     if not councilOk then out("the council session could not start listening: " .. tostring(councilErr)) end
+    if not newFilesLoaded() then
+      out(RESTART)
+    else
+      local syncOk, syncErr = pcall(function() getSync().listen() end)
+      if not syncOk then out("the priority sync could not start listening: " .. tostring(syncErr)) end
+    end
   end
 end)

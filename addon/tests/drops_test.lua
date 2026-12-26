@@ -190,10 +190,75 @@ test("a dungeon from DungeonJournal alone (/im drops dj): only journal evidence,
     deep_eq(source.journal, source.itemIds)
   end
   eq(model.journal, "ForeverDungeonJournal/2.0.3")
+  eq(counts.dungeons, 1)
   is_true(Drops.check((readBack(model))).ok)
   -- the same dungeon is not added twice when the log has it too
   local both = build(db, { extra = { journalZone() }, journal = { version = "2.0.3" } })
   eq(#both.zones, 2)
+end)
+
+test("a dungeon ticked in the picker that the log's zones hold already: its lists go onto that zone, not a second zone", function()
+  local _, db = sampleLog()
+  local model, counts = build(db, { extra = { journalZone() }, journal = { version = "2.0.3" } })
+  eq(#model.zones, 2)
+  eq(counts.zones, 2)
+  eq(counts.dungeons, 0) -- (no zone of its own)
+  local dungeon = model.zones[2]
+  eq(dungeon.name, "Hollow Test Keep")
+  eq(dungeon.instanceId, 9100) -- the log's zone, with the journal's lists on it
+  eq(dungeon.journalPartial, true)
+  deep_eq(dungeon.sources[1].journal, { 900101, 900105, 900106 })
+  eq(dungeon.sources[#dungeon.sources].name, "Quiet Placeholder")
+  eq(counts.journal, 5)
+  eq(counts.sources, 5) -- the boss the log never saw counts as a creature of the string
+  eq(model.journal, "ForeverDungeonJournal/2.0.3")
+  is_true(Drops.check((readBack(model))).ok)
+  -- with "Add DungeonJournal's lists" on as well, nothing is carried twice
+  local again, twice = build(db, { extra = { journalZone() }, journal = { version = "2.0.3", zoneFor = function(name)
+    if name == "Hollow Test Keep" then return journalZone() end
+  end } })
+  eq(twice.journal, 5)
+  eq(twice.sources, 5)
+  deep_eq(again.zones[2].sources[1].journal, { 900101, 900105, 900106 })
+end)
+
+test("several dungeons ticked: each a zone of its own after the log's zones, in the order given; one with no items is left out", function()
+  local _, db = sampleLog()
+  local ember = { name = "Ember Vault", kind = "dungeon", players = 5, sources = {
+    { npcId = 990041, name = "Cinder Matron", kind = "boss", itemIds = { 900401, 900402 } } }, zoneWide = {} }
+  local empty = { name = "Hollow Spire", kind = "dungeon", players = 5, partial = true, sources = {
+    { name = "Spire Keeper", kind = "boss", itemIds = {} } }, zoneWide = {} }
+  local model, counts = build(db, { since = T0 + DAY, extra = { ember, empty }, journal = { version = "2.0.3" } })
+  eq(counts.zones, 2)
+  eq(counts.dungeons, 1)
+  eq(model.zones[1].name, "The Lorem Vaults")
+  eq(model.zones[2].name, "Ember Vault")
+  eq(counts.sources, 2)
+  eq(counts.journal, 2)
+  -- the drop log's zones left out (keys = {}): the ticked dungeons alone
+  local alone, only = build(db, { keys = {}, extra = { ember }, journal = { version = "2.0.3" } })
+  eq(only.zones, 1)
+  eq(only.dungeons, 1)
+  eq(alone.zones[1].name, "Ember Vault")
+  is_true(Drops.check((readBack(alone))).ok)
+end)
+
+test("the picker's lines: every dungeon A to Z, capitals aside, with its counts, the incomplete mark and whether it is ticked", function()
+  local rows = Drops.journalRows({
+    { name = "the Lorem Vaults", bosses = 2, items = 9, partial = true },
+    { name = "Ember Vault", bosses = 4, items = 31 },
+    { name = "Hollow Spire", bosses = 1, items = 1, partial = false },
+    { name = "" }, "not a dungeon", { bosses = 3 },
+    { name = "ashen Gate", bosses = 0, items = 0 },
+  }, { ["Hollow Spire"] = true, ["Nowhere"] = true })
+  deep_eq(rows, {
+    { name = "ashen Gate", bosses = 0, items = 0 },
+    { name = "Ember Vault", bosses = 4, items = 31 },
+    { name = "Hollow Spire", bosses = 1, items = 1, ticked = true },
+    { name = "the Lorem Vaults", bosses = 2, items = 9, partial = true },
+  })
+  deep_eq(Drops.journalRows(nil, nil), {})
+  deep_eq(Drops.journalRows({ { name = "Ember Vault", bosses = 1, items = 2 } }, nil), { { name = "Ember Vault", bosses = 1, items = 2 } })
 end)
 
 -- A decoded model of the sample, to break one thing at a time.

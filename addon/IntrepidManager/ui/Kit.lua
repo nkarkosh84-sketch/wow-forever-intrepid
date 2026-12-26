@@ -425,6 +425,102 @@ function Kit.new(options)
     return list
   end
 
+  -- A dropdown: a gray button that names the choice picked and, under it, the list of choices, drawn over the window (a higher
+  -- strata); a list longer than `lines` scrolls. Each "|" of a choice's text shows as typed (texts may come from the Raid Desk).
+  -- spec = { width, popupWidth (default: width), lines (default 12), prefix (before the choice on the button: "Zone: "),
+  -- pick(choice) }. dropdown.set(choices), with choices = { { text, count, current }, ... }: the current one is marked and named on
+  -- the button. The button opens and closes the list; picking a choice closes it and calls spec.pick(choice). dropdown.open(),
+  -- close(), isOpen(); dropdown.button, popup, list and lines (the lines made so far: { frame, text, count, selected, choice }).
+  function kit.dropdown(parent, spec)
+    local dd = { choices = {}, lines = {} }
+    local popupWidth = spec.popupWidth or spec.width
+    local maxLines = spec.lines or 12
+    local rowHeight, gap = m.row, m.gap
+    local countWidth = m.name == "roomy" and 44 or 36
+    local lineWidth = popupWidth - gap * 2 - m.bar - 2
+    local textWidth = lineWidth - countWidth - gap * 3
+    local button = kit.button(parent, "", { width = spec.width })
+    local popup = CreateFrame("Frame", nil, parent)
+    popup:SetFrameStrata("FULLSCREEN_DIALOG")
+    popup:SetSize(popupWidth, rowHeight + gap * 2)
+    popup:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 0, -2)
+    popup:EnableMouse(true) -- a click on it never reaches the window under it
+    kit.fill(popup, colors.thumb)
+    local inside = popup:CreateTexture(nil, "BORDER")
+    inside:SetPoint("TOPLEFT", 1, -1)
+    inside:SetPoint("BOTTOMRIGHT", -1, 1)
+    inside:SetColorTexture(colors.window[1], colors.window[2], colors.window[3], 1)
+    local list = kit.scrollList(popup, popupWidth - gap * 2, rowHeight)
+    list.frame:SetPoint("TOPLEFT", gap, -gap)
+
+    local function line(index)
+      local entry = dd.lines[index]
+      if entry then return entry end
+      entry = {}
+      local frame = CreateFrame("Button", nil, list.content)
+      frame:SetSize(lineWidth, rowHeight)
+      frame:SetPoint("TOPLEFT", 0, -(index - 1) * rowHeight)
+      kit.fill(frame, index % 2 == 1 and colors.panel or colors.panelAlt)
+      entry.selected = kit.fill(frame, colors.selected, "BORDER")
+      kit.fill(frame, colors.hover, "HIGHLIGHT")
+      entry.text = kit.label(frame, "", { width = textWidth })
+      entry.text:SetPoint("LEFT", gap, 0)
+      entry.count = kit.label(frame, "", { width = countWidth, justify = "RIGHT", color = colors.muted })
+      entry.count:SetPoint("RIGHT", -gap, 0)
+      frame:SetScript("OnClick", kit.safe(function()
+        local choice = entry.choice
+        if not choice then return end
+        dd.close()
+        if spec.pick then spec.pick(choice) end
+      end))
+      entry.frame = frame
+      dd.lines[index] = entry
+      return entry
+    end
+
+    local function paintList()
+      for index, choice in ipairs(dd.choices) do
+        local entry = line(index)
+        entry.choice = choice
+        entry.frame:Show()
+        entry.text:SetText(kit.fitAround("", tostring(choice.text or ""), "", textWidth))
+        entry.count:SetText(type(choice.count) == "number" and string.format("%.0f", choice.count) or "")
+        entry.selected:SetShown(choice.current == true)
+      end
+      for index = #dd.choices + 1, #dd.lines do
+        dd.lines[index].frame:Hide()
+        dd.lines[index].choice = nil
+      end
+      local shown = math.max(1, math.min(maxLines, #dd.choices))
+      list.setViewHeight(shown * rowHeight)
+      list.setContentHeight(#dd.choices * rowHeight)
+      popup:SetHeight(shown * rowHeight + gap * 2)
+    end
+
+    function dd.set(choices)
+      dd.choices = choices or {}
+      local current
+      for _, choice in ipairs(dd.choices) do
+        if choice.current then current = choice end
+      end
+      button:SetText(kit.fitAround(spec.prefix or "", current and tostring(current.text or "") or "", "", spec.width - 14))
+      if popup:IsShown() then paintList() end
+    end
+    function dd.open()
+      paintList()
+      list.scrollTo(0)
+      popup:Show()
+    end
+    function dd.close() popup:Hide() end
+    function dd.isOpen() return popup:IsShown() end
+    button:SetScript("OnClick", kit.safe(function()
+      if popup:IsShown() then dd.close() else dd.open() end
+    end))
+    popup:Hide()
+    dd.button, dd.popup, dd.list = button, popup, list
+    return dd
+  end
+
   -- A window docked in a page of another window (the main window's tabs): a plain frame in the page, at its top left, as big as the
   -- body of the window would have been. No chrome, no title, no close button, no dragging, no saved position, and not in Escape's
   -- list: the window that holds the page has all of that. dock = { page, show, hide, isShown, attach }: show() opens the host on this

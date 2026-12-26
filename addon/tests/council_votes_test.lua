@@ -565,3 +565,16 @@ test("the player's own row is shown with the name and (you), in the loot master'
   scene.master.council.command("results")
   is_true(said(scene.master, "  Off-spec: " .. MASTER .. " (you)"))
 end)
+
+test("atCouncilRank: Officer Alt and higher are, lower ranks are not, and a name the guild roster does not know is unknown (the priority sync)", function()
+  local scene = trio()
+  local council = scene.master.council
+  eq(council.atCouncilRank(OFFICER), true)
+  eq(council.atCouncilRank(MASTER), false)
+  eq(council.atCouncilRank(RAIDER), false)
+  eq(council.atCouncilRank(OFFICER .. "-SomeRealm"), true) -- (the chat may add a realm)
+  eq(council.atCouncilRank("Nobody Here"), nil)
+  -- outside a guild nothing is known
+  local alone = trio({ ranks = {} })
+  eq(alone.master.council.atCouncilRank(OFFICER), nil)
+end)

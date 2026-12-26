@@ -42,6 +42,18 @@ function Check.isDate(value)
   return type(value) == "string" and find(value, "^[0-9][0-9][0-9][0-9]%-[0-9][0-9]%-[0-9][0-9]$") ~= nil
 end
 
+-- YYYY-MM-DD that is a day on the calendar: month 01 to 12, day 01 to the month's last (February 29 only in a leap year), as the
+-- Raid Desk's isCalendarDate (a received line's date, spec draft 8).
+local DAYS_IN = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 }
+function Check.isCalendarDate(value)
+  if not Check.isDate(value) then return false end
+  local year, month, day = tonumber(sub(value, 1, 4)), tonumber(sub(value, 6, 7)), tonumber(sub(value, 9, 10))
+  if month < 1 or month > 12 or day < 1 then return false end
+  local last = DAYS_IN[month]
+  if month == 2 and year % 4 == 0 and (year % 100 ~= 0 or year % 400 == 0) then last = 29 end
+  return day <= last
+end
+
 -- Absent or true. The reader drops `false`, so a field that is only ever true can be nil or true.
 function Check.isTrue(value)
   return value == nil or value == true

@@ -1,5 +1,5 @@
 -- Intrepid Manager: the main window (/im or /im show, the minimap button, a key of the player's choice). One window with a tab for
--- each part of the addon, along the bottom: Loot session, History, Raid Desk, Group and Settings. Frames only: it shows the models it
+-- each part of the addon, along the bottom: Loot session, History, Priorities, Raid Desk, Group and Settings. Frames only: it shows the models it
 -- is given and calls the callbacks it was given.
 --
 -- The loot session panel (ui/SessionPanel), the loot history (ui/HistoryWindow) and the version list (ui/VersionWindow) are the
@@ -10,7 +10,8 @@
 --
 -- Who sees which tab (the loot owner's decisions 1b and 2a of 2026-11-16): Loot session and Raid Desk are the loot master's tools, shown
 -- only when callbacks.audience() says lootMaster (the guild rank the council starts at or higher, or a session of their own); everyone
--- sees History, Group and Settings. The tabs that show sit side by side from the left. A raider's window opens on History; the tab
+-- sees History, Group and Settings. Priorities (ADDON-004 as proposed) shows unless callbacks.audience() says priorities = false
+-- (core/PriorityView.access: who sees the guild's priorities is the maintainer's decision). The tabs that show sit side by side from the left. A raider's window opens on History; the tab
 -- kept in settings.mainTab is not changed by that, so it comes back when the loot master's tools do. Without the callback every tab
 -- shows (the sample windows).
 --
@@ -30,6 +31,10 @@
 --                     awards = { count, new, changed, hasNight, everything, left } (what /im export would hold),
 --                     drops = { zones, recent } (zones in the drop log, and of them those seen in the last 7 days) }
 --   importNight(), exportAwards(), drops()   the three buttons of the Raid Desk tab
+--   prioritiesModel(state) the Priorities tab: { headline = "Copied 2 hours ago: 87 priorities." (core/PriorityView.headline),
+--                     view = core/PriorityView.rows's answer for `state` }, state being the window's choices as PriorityView.rows
+--                     takes them ({ zone, mine, hide, collapsed, during, openAll }); the window keeps them in settings.priorities
+--                     (core/PriorityView.prefs)
 --   councilModel()    the council beside the version list: { rank, names = { "Jorren Ashvale", ... }, why = "you are not in a guild" or nil }
 --   settingsModel()   the Settings tab: { minimapShown, version, quick } (the council rank is fixed in the addon: the Group tab shows
 --                     it); quick = { on, choice ("night", "date" or "practice"), label (Custom's name) } for the loot master, nil for
@@ -38,11 +43,12 @@
 --   quickReset()      Quick Session Mode's Reset
 --   answers()         "Answer window": nil when it opened the window, else the sentence that says why not ("Nothing is on offer...")
 --   voting()          "Voting window": the same
---   audience()        { lootMaster = true or false }: whether the loot master's tabs show (asked when the window opens, a tab is
+--   audience()        { lootMaster = true or false, priorities = true or false }: whether the loot master's tabs show, and the
+--                     Priorities tab (missing: it shows) (asked when the window opens, a tab is
 --                     picked, or main.refreshTabs() is called)
 --
--- options: settings (where the tab picked is kept: IntrepidManagerDB.settings), name (the global name, for Escape and the saved
--- position; default IntrepidManagerMain).
+-- options: settings (where the tab picked and the Priorities tab's choices are kept: IntrepidManagerDB.settings), name (the global
+-- name, for Escape and the saved position; default IntrepidManagerMain).
 --
 -- MainWindow.TABS, MainWindow.visibleTabs(audience), MainWindow.nightLine(model), MainWindow.awardsLine(awards),
 -- MainWindow.dropsLine(drops) and MainWindow.councilLines(model) are the tabs and the sentences, for the tests.
@@ -59,6 +65,7 @@ local NAME = "IntrepidManagerMain"
 MainWindow.TABS = {
   { id = "session", title = "Loot session", lootMaster = true },
   { id = "history", title = "History" },
+  { id = "priorities", title = "Priorities", priorities = true },
   { id = "desk", title = "Raid Desk", lootMaster = true },
   { id = "group", title = "Group" },
   { id = "settings", title = "Settings" },
@@ -68,7 +75,9 @@ MainWindow.TABS = {
 function MainWindow.visibleTabs(audience)
   local list = {}
   for _, spec in ipairs(MainWindow.TABS) do
-    if not spec.lootMaster or audience == nil or audience.lootMaster then list[#list + 1] = spec end
+    local master = not spec.lootMaster or audience == nil or audience.lootMaster
+    local priorities = not spec.priorities or audience == nil or audience.priorities ~= false
+    if master and priorities then list[#list + 1] = spec end
   end
   return list
 end
@@ -76,6 +85,16 @@ end
 
 local KEY_LINE = "Game Menu, Key Bindings, AddOns, Intrepid Manager."
 local HELP_LINE = "/im help lists the typed commands."
+
+-- The Priorities tab: its two checkboxes (the first as the Raid Desk's Loot priorities toolbar says it), the picture of an item the
+-- game has no icon for (game/CouncilSession's too), and why the list is empty (core/PriorityView.rows's `empty`).
+MainWindow.HIDE = "Hide completed & unassigned"
+MainWindow.MINE = "Only mine"
+MainWindow.QUESTION_MARK = "Interface\\Icons\\INV_Misc_QuestionMark"
+MainWindow.EMPTY_WHY = {
+  mine = "You are on none of these lists.",
+  hide = "Every item here is completed or unassigned.",
+}
 
 -- Quick Session Mode in Settings: the loot owner's words (2026-11-17), with "until you log out or close WoW" as the login clears it.
 MainWindow.QUICK_TEXT = "Quick Session Mode chooses your selected session category for the remainder of your WoW session until you"
@@ -161,7 +180,9 @@ function MainWindow.new(kit, callbacks, options)
   local buttonWidth = roomy and 128 or 104
   local topHeight = 0 -- (the pages start right under the title)
   local barHeight = gap + tabHeight + pad -- the tabs and the two buttons
-  local minWidth = pad * 2 + #MainWindow.TABS * tabWidth + (#MainWindow.TABS - 1) * 2 + gap * 4 + buttonWidth * 2 + gap
+  -- (room for the tabs, the two buttons and the line a button writes: the Priorities tab made six, 2026-11-21)
+  local messageRoom = roomy and 230 or 210
+  local minWidth = pad * 2 + #MainWindow.TABS * tabWidth + (#MainWindow.TABS - 1) * 2 + gap * 4 + buttonWidth * 2 + gap + messageRoom
   local minHeight = 300
 
   local window = kit.window({ name = options.name or NAME, title = "Intrepid Manager", width = minWidth + 10,
@@ -320,6 +341,428 @@ function MainWindow.new(kit, callbacks, options)
     end
   end
 
+  -- Priorities (ADDON-004 as proposed, the loot owner's decisions of 2026-11-30): the guild's loot priorities the addon has, read
+  -- only, painted from core/PriorityView.rows. Top: the zone dropdown, Collapse all and Expand all, the two checkboxes and the
+  -- headline. Left: a heading for each zone (with All zones) and each boss, each opening and closing with a click, and under them
+  -- the items, each with its icon; hovering an item shows the game's tooltip of it. Right: the picked item (its icon and the same
+  -- tooltip), its council note (when the player may see it) and its lines in order, the player's own on a lighter ground, each
+  -- with its tag at the right end as the Raid Desk labels it (PriorityView.tag: RECEIVED, DONE in the muted color; TOP PICK or
+  -- NEXT UP in gold, with the next line's number). The addon adds the date the copy gives after RECEIVED; the Raid Desk's list
+  -- shows none.
+  -- The zone, the closed headings and both checkboxes are kept in settings.priorities (PriorityView.prefs); while Only mine is on
+  -- every heading starts open, and what is closed then lasts until it is turned off (PriorityView's collapse scope).
+  local function buildPriorities(page, pageWidth, pageHeight)
+    local View = ns.PriorityView
+    if not View then return end -- (a /reload over 0.0.40: the tab does not show until the game restarts)
+    local prefs = View.prefs(settings)
+    local cs = { saved = prefs.collapsed, scope = "", during = {} }
+    local view = View.rows(nil)
+    local picked -- the id of the item on the right
+
+    local zoneHeight, bossHeight, itemHeight = m.itemRow, m.row + 2, m.itemRow -- (an item's icon is as tall as its row)
+    local leftWidth = roomy and 400 or 320
+    local zoneWidth, allWidth = roomy and 230 or 190, roomy and 104 or 88
+    local toolTop = pad
+    local top = toolTop + m.button + gap * 2
+    local listHeight = pageHeight - top - pad
+    local rightX = pad + leftWidth + gap * 2
+    local rightWidth = pageWidth - rightX - pad
+    local titleSize = m.itemRow
+    local titleWidth = rightWidth - titleSize - gap
+    local noteLines = 3
+    local linesTop = top + titleSize + 2 + noteLines * header + gap
+    local rowWidth = leftWidth - m.bar - 2
+    local indent, markerWidth = roomy and 14 or 10, roomy and 12 or 10
+    -- (kit.fit counts the text font's characters: a zone's name is in the bigger title font, a boss's in capitals)
+    local zoneFit, bossFit = roomy and 0.75 or 0.83, 0.85
+    local numberWidth = 26
+    local lineWidth = rightWidth - m.bar - 2
+    local nameWidth = lineWidth - numberWidth - gap * 3
+    local tagMax = math.floor(nameWidth / 2) -- (a tag never takes more than half the room of the name)
+
+    -- The top: the zone dropdown, Collapse all, Expand all, the two checkboxes, and the headline at the right.
+    local paint, paintRows, paintRight, items -- (below)
+    local zoneDrop = kit.dropdown(page, { width = zoneWidth, popupWidth = zoneWidth + (roomy and 80 or 70), prefix = "Zone: ",
+      pick = function(choice)
+        prefs.zone = choice.id
+        items.scrollTo(0)
+        paint()
+      end })
+    zoneDrop.button:SetPoint("TOPLEFT", pad, -toolTop)
+    local collapseButton = kit.button(page, "Collapse all", { width = allWidth })
+    collapseButton:SetPoint("LEFT", zoneDrop.button, "RIGHT", gap * 2, 0)
+    local expandButton = kit.button(page, "Expand all", { width = allWidth })
+    expandButton:SetPoint("LEFT", collapseButton, "RIGHT", gap, 0)
+    -- (a box's label as wide as its text, so the next control follows it)
+    local function labelWidth(label, text)
+      local ok, width = pcall(function() return label:GetStringWidth() end)
+      if ok and type(width) == "number" and width > 0 then return math.ceil(width) + 2 end
+      return math.ceil(#text * (roomy and 7.5 or 6.5))
+    end
+    local hideBox = kit.check(page, MainWindow.HIDE)
+    hideBox:SetPoint("LEFT", expandButton, "RIGHT", gap * 4, 0)
+    local hideWidth = labelWidth(hideBox.label, MainWindow.HIDE)
+    hideBox.label:SetWidth(hideWidth)
+    local mineBox = kit.check(page, MainWindow.MINE)
+    mineBox:SetPoint("LEFT", hideBox.label, "RIGHT", gap * 3, 0)
+    local mineWidth = labelWidth(mineBox.label, MainWindow.MINE)
+    mineBox.label:SetWidth(mineWidth)
+    local toolRight = pad + zoneWidth + gap * 2 + allWidth * 2 + gap + gap * 4 + m.check + 2 + hideWidth + gap * 3 + m.check + 2 + mineWidth
+    local headlineWidth = math.max(40, pageWidth - pad - toolRight - gap * 4)
+    local headline = kit.label(page, "", { color = colors.muted, width = headlineWidth, justify = "RIGHT" })
+    headline:SetPoint("RIGHT", page, "TOPRIGHT", -pad, -(toolTop + math.floor(m.button / 2)))
+
+    -- Left: the headings and items.
+    items = kit.scrollList(page, leftWidth, listHeight)
+    items.frame:SetPoint("TOPLEFT", pad, -top)
+    kit.fill(items.frame, colors.panelAlt)
+    local itemsEmpty = kit.label(items.content, "", { color = colors.muted, width = leftWidth - 20 })
+    itemsEmpty:SetPoint("TOPLEFT", gap, -4)
+
+    -- Right: the picked item's icon and name (hover: its tooltip), its council note, its lines.
+    local titleIcon = page:CreateTexture(nil, "ARTWORK")
+    titleIcon:SetSize(titleSize, titleSize)
+    titleIcon:SetPoint("TOPLEFT", rightX, -top)
+    titleIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) -- (an icon file has a thin frame of its own)
+    local title = kit.label(page, "", { font = "gold", width = titleWidth })
+    title:SetPoint("LEFT", titleIcon, "RIGHT", gap, 0)
+    local titleHit = CreateFrame("Frame", nil, page)
+    titleHit:SetSize(rightWidth, titleSize)
+    titleHit:SetPoint("TOPLEFT", rightX, -top)
+    titleHit:EnableMouse(true)
+    local note = kit.label(page, "", { color = colors.muted, width = rightWidth, wrap = true })
+    note:SetPoint("TOPLEFT", rightX, -(top + titleSize + 2))
+    note:SetMaxLines(noteLines)
+    local lines = kit.scrollList(page, rightWidth, pageHeight - linesTop - pad)
+    lines.frame:SetPoint("TOPLEFT", rightX, -linesTop)
+    kit.fill(lines.frame, colors.panelAlt)
+    local itemRows, lineRows = {}, {}
+    parts.priorities = { headline = headline, zone = zoneDrop, collapse = collapseButton, expand = expandButton, hide = hideBox,
+      mine = mineBox, items = items, itemsEmpty = itemsEmpty, titleIcon = titleIcon, title = title, titleHit = titleHit, note = note,
+      lines = lines, itemRows = itemRows, lineRows = lineRows }
+
+    -- An item's picture: the game's icon by its id, else the question mark. When the game has no picture for the id yet, it is
+    -- asked for the item, and the list is painted again when GET_ITEM_INFO_RECEIVED says the item came.
+    local waiting, asked = {}, {}
+    local events = CreateFrame("Frame", nil, page)
+    events:Hide() -- (a hidden frame still gets its events; it draws nothing)
+    parts.priorities.events = events
+    local listening = false
+    local function listen(on)
+      if on == listening then return end
+      listening = on
+      if on then events:RegisterEvent("GET_ITEM_INFO_RECEIVED") else events:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
+    end
+    local function iconOf(itemId)
+      if type(itemId) ~= "number" then return MainWindow.QUESTION_MARK end
+      local ok, icon = pcall(function() return C_Item.GetItemIconByID(itemId) end)
+      if ok and icon then return icon end
+      if ok then
+        waiting[itemId] = true
+        if not asked[itemId] then
+          asked[itemId] = true
+          pcall(function() C_Item.RequestLoadItemDataByID(itemId) end)
+        end
+        listen(true)
+      end
+      return MainWindow.QUESTION_MARK
+    end
+    events:SetScript("OnEvent", kit.safe(function(_, _, itemId)
+      if not waiting[itemId] then return end
+      waiting[itemId] = nil
+      if next(waiting) == nil then listen(false) end
+      if page:IsVisible() then
+        paintRows()
+        paintRight()
+      end
+    end))
+
+    -- The tooltip of an item: the game's own when it knows the item (C_Item.GetItemInfoInstant), else the item's name.
+    local function knownItem(itemId)
+      if type(itemId) ~= "number" then return false end
+      local ok, answer = pcall(function() return C_Item.GetItemInfoInstant(itemId) end)
+      if not ok then return true end -- (no way to ask: try the item's link)
+      return answer ~= nil
+    end
+    -- What the tooltip shows now, from the pointer on a line of the list (entry) or on the item on the right: { owner, entry,
+    -- below, id, itemId, item }; nil when it is hidden. A repaint the player did not start (main.repaint) changes what is under a
+    -- pointer that has not moved, without an OnEnter or OnLeave: followTip then shows the tooltip of what is there now.
+    local tip
+    local function showTip(owner, item, below, entry)
+      tip = nil
+      if not (item and GameTooltip) then return end
+      tip = { owner = owner, entry = entry, below = below, id = item.id, itemId = item.itemId, item = item.item }
+      if below then
+        GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+        GameTooltip:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", 0, -2)
+      else
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT") -- (beside the list)
+      end
+      if knownItem(item.itemId) then
+        GameTooltip:SetHyperlink("item:" .. string.format("%.0f", item.itemId))
+      else
+        GameTooltip:SetText((string.gsub(tostring(item.item), "|", "||")), colors.gold[1], colors.gold[2], colors.gold[3])
+      end
+      GameTooltip:Show()
+    end
+    local function hideTip()
+      tip = nil
+      if GameTooltip then GameTooltip:Hide() end
+    end
+    -- The tooltip under the pointer (on the line `entry`, or on the right when entry is nil) once that shows `item` (nil: no item).
+    local function followTip(entry, item)
+      if not tip or tip.entry ~= entry then return end
+      if not item then
+        hideTip()
+      elseif item.id ~= tip.id or item.itemId ~= tip.itemId or item.item ~= tip.item then
+        showTip(tip.owner, item, tip.below, entry)
+      end
+    end
+
+    -- The item on the right: the one picked while it shows; else (nothing picked yet, or it went) the first item on screen, and
+    -- only when every heading shown is closed the first item under them. (An item picked stays when its heading closes.)
+    local function pickedItem()
+      for _, item in ipairs(view.items or {}) do
+        if item.id == picked then return item end
+      end
+      local first
+      for _, row in ipairs(view.rows or {}) do
+        if row.kind == "item" then
+          first = row
+          break
+        end
+      end
+      first = first or (view.items or {})[1]
+      picked = first and first.id or nil
+      return first
+    end
+
+    local function clicked(entry)
+      local row = entry.row
+      if not row then return end
+      if row.kind == "item" then
+        picked = row.id
+        paintRows()
+        paintRight()
+        return
+      end
+      cs = View.closingIn(cs, View.collapseScope(prefs.mine), { row.key }, not row.closed)
+      prefs.collapsed = cs.saved
+      paint()
+    end
+
+    -- One line of the list, for a heading or an item (the lines are made once and painted again).
+    local function rowEntry(i)
+      local entry = itemRows[i]
+      if entry then return entry end
+      entry = { frame = CreateFrame("Button", nil, items.content) }
+      entry.frame:SetSize(rowWidth, itemHeight)
+      entry.ground = kit.fill(entry.frame, colors.panel)
+      entry.picked = kit.fill(entry.frame, colors.selected, "BORDER")
+      entry.hover = kit.fill(entry.frame, colors.hover, "HIGHLIGHT")
+      entry.marker = kit.label(entry.frame, "", { font = "gold", justify = "CENTER", width = markerWidth })
+      entry.zoneTitle = kit.label(entry.frame, "", { font = "title", width = rowWidth })
+      entry.bossTitle = kit.label(entry.frame, "", { font = "gold", width = rowWidth })
+      entry.icon = entry.frame:CreateTexture(nil, "ARTWORK")
+      entry.icon:SetSize(itemHeight, itemHeight)
+      entry.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+      entry.label = kit.label(entry.frame, "", { width = rowWidth })
+      entry.frame:SetScript("OnClick", kit.safe(function() clicked(entry) end))
+      entry.frame:SetScript("OnEnter", kit.safe(function(owner)
+        if entry.row and entry.row.kind == "item" then showTip(owner, entry.row, nil, entry) end
+      end))
+      entry.frame:SetScript("OnLeave", kit.safe(hideTip))
+      itemRows[i] = entry
+      return entry
+    end
+
+    local function place(region, x, width)
+      region:ClearAllPoints()
+      region:SetPoint("LEFT", x, 0)
+      if width then region:SetWidth(width) end
+    end
+
+    local function setColor(region, color) region:SetTextColor(color[1], color[2], color[3]) end
+
+    function paintRows()
+      local item = pickedItem()
+      local y, nth = 0, 0
+      for i, row in ipairs(view.rows or {}) do
+        local entry = rowEntry(i)
+        entry.row = row
+        local level = row.level or 0
+        local height, ground
+        if row.kind == "item" then
+          height = itemHeight
+          nth = nth + 1
+          -- (the icon lines up with the name of the boss above)
+          local iconX = gap + math.max(0, level - 1) * indent + markerWidth + 2
+          local nameX = iconX + itemHeight + gap
+          place(entry.icon, iconX)
+          entry.icon:SetTexture(iconOf(row.itemId))
+          place(entry.label, nameX, rowWidth - nameX - gap)
+          -- (Raid Desk text: cut, and every "|" doubled so the game shows it as typed)
+          entry.label:SetText(kit.fitAround("", row.item, "", rowWidth - nameX - gap))
+          setColor(entry.label, row.mine and colors.good or colors.text)
+          entry.picked:SetShown(item ~= nil and row.id == item.id)
+          ground = nth % 2 == 1 and colors.panel or colors.panelAlt
+        else
+          nth = 0
+          local zone = row.kind == "zone"
+          height = zone and zoneHeight or bossHeight
+          local x = gap + level * indent
+          place(entry.marker, x)
+          entry.marker:SetText(row.closed and "+" or "-")
+          local label, other = entry.bossTitle, entry.zoneTitle
+          if zone then label, other = entry.zoneTitle, entry.bossTitle end
+          local textX = x + markerWidth + 2
+          local width = rowWidth - textX - gap
+          place(label, textX, width)
+          -- (a boss in capitals, upper case first so that a "|n" typed stays as typed; the count of items shown after it)
+          local text = zone and tostring(row.title) or string.upper(tostring(row.title))
+          label:SetText(kit.fitAround("", text, "  " .. string.format("%.0f", row.count or 0),
+            math.floor(width * (zone and zoneFit or bossFit))))
+          other:SetText("")
+          entry.picked:Hide()
+          ground = zone and colors.line or colors.track
+        end
+        local isItem = row.kind == "item"
+        entry.icon:SetShown(isItem)
+        entry.label:SetShown(isItem)
+        entry.marker:SetShown(not isItem)
+        entry.zoneTitle:SetShown(row.kind == "zone")
+        entry.bossTitle:SetShown(row.kind == "boss")
+        entry.ground:SetColorTexture(ground[1], ground[2], ground[3], 1)
+        entry.frame:ClearAllPoints()
+        entry.frame:SetPoint("TOPLEFT", 0, -y)
+        entry.frame:SetHeight(height)
+        entry.frame:Show()
+        y = y + height
+      end
+      for i = #(view.rows or {}) + 1, #itemRows do
+        itemRows[i].frame:Hide()
+        itemRows[i].row = nil
+      end
+      if tip and tip.entry then
+        local row = tip.entry.row
+        followTip(tip.entry, row and row.kind == "item" and row or nil)
+      end
+      items.setContentHeight(y)
+      local why = view.empty and MainWindow.EMPTY_WHY[view.empty] or ""
+      itemsEmpty:SetText(kit.fit(why, leftWidth - 20))
+    end
+
+    function paintRight()
+      local item = pickedItem()
+      titleIcon:SetShown(item ~= nil)
+      if item then titleIcon:SetTexture(iconOf(item.itemId)) end
+      title:SetText(item and kit.fitAround("", item.item, "", titleWidth) or "")
+      note:SetText(item and item.note and (string.gsub(item.note, "|", "||")) or "")
+      local lineCount = item and #item.lines or 0
+      for i = 1, lineCount do
+        local row, entry = item.lines[i], lineRows[i]
+        if not entry then
+          entry = { frame = CreateFrame("Frame", nil, lines.content) }
+          entry.frame:SetSize(lineWidth, m.row)
+          entry.frame:SetPoint("TOPLEFT", 0, -(i - 1) * m.row)
+          entry.ground = kit.fill(entry.frame, colors.panel)
+          entry.number = kit.label(entry.frame, "", { width = numberWidth, justify = "RIGHT", color = colors.muted })
+          entry.number:SetPoint("LEFT", 0, 0)
+          entry.name = kit.label(entry.frame, "", { width = nameWidth })
+          entry.name:SetPoint("LEFT", entry.number, "RIGHT", gap, 0)
+          entry.tag = kit.label(entry.frame, "", { width = tagMax, justify = "RIGHT" })
+          entry.tag:SetPoint("RIGHT", entry.frame, "RIGHT", -gap, 0)
+          lineRows[i] = entry
+        end
+        entry.frame:Show()
+        entry.number:SetText(tostring(row.n))
+        -- the next line's number in gold, as its tag
+        setColor(entry.number, row.n == item.next and colors.gold or colors.muted)
+        -- the tag at the right end, as wide as its text (measured at the widest a tag may be), and the name cut to the room left
+        local tagWidth = 0
+        if row.tag then
+          entry.tag:SetWidth(tagMax)
+          entry.tag:SetText(row.tag)
+          tagWidth = math.min(tagMax, labelWidth(entry.tag, row.tag))
+          entry.tag:SetWidth(tagWidth)
+          setColor(entry.tag, row.tagKind == "next" and colors.gold or colors.muted)
+        else
+          entry.tag:SetText("")
+        end
+        entry.tag:SetShown(row.tag ~= nil)
+        local width = row.tag and (nameWidth - tagWidth - gap) or nameWidth
+        entry.name:SetWidth(width)
+        entry.name:SetText(kit.fitAround("", row.text, "", width))
+        local color = colors.text
+        if row.kind == "note" or row.awarded or row.done then
+          color = colors.muted
+        elseif row.class then
+          color = ns.UI.Kit.classColor(row.class)
+        end
+        setColor(entry.name, color)
+        local ground = row.me and colors.selected or (i % 2 == 1 and colors.panel or colors.panelAlt)
+        entry.ground:SetColorTexture(ground[1], ground[2], ground[3], 1)
+      end
+      for i = lineCount + 1, #lineRows do lineRows[i].frame:Hide() end
+      lines.setContentHeight(lineCount * m.row)
+      followTip(nil, item)
+    end
+
+    -- Ask for the list as the choices are now, and paint all of it. A change the player makes here closes the zone list; a repaint
+    -- they did not start (`keepOpen`: main.repaint after a copy came by the sync or an award, or the tab picked) leaves it open, and
+    -- zoneDrop.set paints it again with the zones of now.
+    function paint(keepOpen)
+      if not keepOpen then zoneDrop.close() end
+      local scope = View.collapseScope(prefs.mine)
+      cs = View.enteringScope(cs, scope)
+      local model = ask("prioritiesModel", { zone = prefs.zone, mine = prefs.mine, hide = prefs.hide, collapsed = cs.saved,
+        during = cs.during, openAll = scope ~= "" }) or {}
+      view = type(model.view) == "table" and model.view or View.rows(nil)
+      headline:SetText(kit.fit(tostring(model.headline or ""), headlineWidth))
+      hideBox:SetChecked(prefs.hide == true)
+      mineBox:SetChecked(prefs.mine == true)
+      local choices = {}
+      for _, zone in ipairs(view.zones or {}) do
+        choices[#choices + 1] = { id = zone.id, text = zone.title, count = zone.id == nil and view.count or zone.count,
+          current = zone.id == view.zone }
+      end
+      zoneDrop.set(choices)
+      collapseButton:SetEnabled(not view.allClosed and #(view.collapseKeys or {}) > 0)
+      expandButton:SetEnabled(not view.noneClosed)
+      paintRows()
+      paintRight()
+    end
+
+    collapseButton:SetScript("OnClick", kit.safe(function()
+      cs = View.closingIn(cs, View.collapseScope(prefs.mine), view.collapseKeys or {}, true)
+      prefs.collapsed = cs.saved
+      paint()
+    end))
+    expandButton:SetScript("OnClick", kit.safe(function()
+      cs = View.closingIn(cs, View.collapseScope(prefs.mine), view.expandKeys or {}, false)
+      prefs.collapsed = cs.saved
+      paint()
+    end))
+    hideBox:SetScript("OnClick", kit.safe(function()
+      prefs.hide = hideBox:GetChecked() == true or nil
+      items.scrollTo(0)
+      paint()
+    end))
+    mineBox:SetScript("OnClick", kit.safe(function()
+      prefs.mine = mineBox:GetChecked() == true or nil
+      items.scrollTo(0)
+      paint()
+    end))
+    titleHit:SetScript("OnEnter", kit.safe(function(owner) showTip(owner, pickedItem(), true) end))
+    titleHit:SetScript("OnLeave", kit.safe(hideTip))
+    page:HookScript("OnHide", function()
+      zoneDrop.close()
+      tip = nil -- (the game hides the tooltip of a frame that hides; the pointer is no longer on the tab)
+    end)
+
+    painters.priorities = function() paint(true) end
+  end
+
   -- The council, beside the version list: the rank, the names in the group on it, why only the loot master votes.
   local function buildCouncil(page, pageWidth, pageHeight)
     local versions = docked.group
@@ -466,6 +909,7 @@ function MainWindow.new(kit, callbacks, options)
     message:SetWidth(math.max(10, pageWidth - pad * 2 - #MainWindow.TABS * (tabWidth + 2) - buttonWidth * 2 - gap * 4))
     local contentWidth = math.min(pageWidth - pad * 2, roomy and 960 or 800)
     buildDesk(pages.desk, contentWidth)
+    buildPriorities(pages.priorities, pageWidth, pageHeight)
     buildCouncil(pages.group, pageWidth, pageHeight)
     buildSettings(pages.settings, contentWidth)
     self.metrics = { width = pageWidth + 10, height = topHeight + pageHeight + barHeight + 28, pageWidth = pageWidth,

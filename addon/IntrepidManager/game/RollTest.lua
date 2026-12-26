@@ -2,6 +2,13 @@
 -- or rolls for anyone, a person finds out in the game what an addon may do with Group Loot rolls on this client. Nothing here acts by
 -- itself: a roll is answered only from a typed command, or after a typed `arm` for the rolls that start in the next 10 minutes.
 --
+-- An arm never reaches loot outside the run it was typed for. It is taken only in a group, inside a dungeon or raid, and it keeps
+-- the group's leader and members (by GUID, in memory only; never saved). It stops, and the answers it scheduled are not sent, at:
+--   /im rolltest off; the end of the 10 minutes; a loading screen; leaving the group; leaving the dungeon or raid without a loading
+--   screen (ZONE_CHANGED_NEW_AREA); a new group leader; anyone joining who was not in the group at the arm; a group that can no
+--   longer be read. Members leaving do not stop it. The same checks run again right before every armed answer and armed OK.
+-- A typed answer (/im rolltest pass, need, ...) is the player's own key press and is never held back by them.
+--
 -- Every client with the build records what the game does with each roll, from the moment the addon loads: item ids, roll ids, roll
 -- types, the flags the game gives a roll, times, event names and the game's error texts. Never a player name. It reaches the disk at
 -- the next /reload (IntrepidManagerDB.rolltest). The questions it answers:
@@ -18,11 +25,12 @@
 --   local test = ns.Game.RollTest.new({ out = print, db = IntrepidManagerDB })
 --   test.listen()                         -- once, at load
 --   test.command("need")                  -- answer every open roll now: need (else transmog, else greed); also pass, greed, transmog
---   test.command("arm pass 0.1")          -- answer each roll that starts in the next 10 minutes, 0.1 s after it starts (0: at once)
+--   test.command("arm pass 0.1")          -- answer each roll that starts in the next 10 minutes, 0.1 s after it starts (0: at once);
+--                                            refused solo and outside a dungeon or raid
 --   test.command("arm need confirm")      -- also press OK on the game's bind-on-pickup question for those rolls
 --   test.command("confirm")               -- press OK on the questions waiting now
---   test.command("off")                   -- disarm: answers the arm had scheduled are not sent either. A loading screen, leaving the
---                                            group and the end of the 10 minutes disarm too.
+--   test.command("off")                   -- disarm: answers the arm had scheduled are not sent either. The stops listed above
+--                                            disarm the same way.
 --   test.command("optout on")             -- the game's Pass on Loot: on, off, or nothing to see it
 --   test.command("method group")          -- set the loot method: group or master (the group leader only)
 --   test.command("report")                -- what was recorded, in the chat
@@ -50,6 +58,21 @@ RollTest.REPORT_ROLLS = 6
 RollTest.TYPES = { pass = 0, need = 1, greed = 2, transmog = 4 }
 local TYPE_NAMES = { [0] = "pass", [1] = "need", [2] = "greed", [3] = "disenchant", [4] = "transmog" }
 RollTest.TYPE_NAMES = TYPE_NAMES
+
+-- What the arm's checks say, by what they found: in the chat and in the record (never a name or a GUID).
+local REFUSED = { -- an arm not taken
+  solo = "you are not in a group",
+  outside = "you are not inside a dungeon or raid",
+  unreadable = "the group could not be read",
+}
+local STOPPED = { -- an arm stopped
+  solo = "you left the group",
+  outside = "you are not inside a dungeon or raid",
+  unreadable = "the group could not be read",
+  leader = "the group leader changed",
+  joined = "someone joined the group",
+}
+RollTest.REFUSED, RollTest.STOPPED = REFUSED, STOPPED
 
 -- The loot history's roll states (C_LootHistory, EncounterLootDropRollState in the Forever client's own documentation).
 local STATE_NAMES = { [0] = "needMain", [1] = "needOff", [2] = "transmog", [3] = "greed", [4] = "noRoll", [5] = "pass" }
@@ -131,7 +154,7 @@ function RollTest.new(context)
   local self = {}
 
   local frame
-  local armed -- { kind, delay, confirm, untilAt, generation }
+  local armed -- { kind, delay, confirm, untilAt, generation, leader, members }: leader and members are GUIDs, kept in memory only
   local generation = 0 -- raised by every arm and disarm: an answer an older arm scheduled is not sent
   local inCall -- the roll id while this test's RollOnLoot runs: a question the game asks inside the call is this test's
   local actions = {} -- rollId -> the record of this test's last answer to it, for the game's need roll that follows
@@ -191,6 +214,46 @@ function RollTest.new(context)
     return nil
   end
 
+  -- Inside a dungeon or raid: the only places an arm is taken and kept. Anything unclear counts as outside.
+  local function insideRun()
+    local ok, inside, kind = call(IsInInstance)
+    if not ok or secret(inside) or secret(kind) or not inside then return false end
+    return kind == "party" or kind == "raid"
+  end
+
+  -- The group as this client sees it now: { leader = GUID, members = { [GUID] = true }, count }, or nil and "solo" or "unreadable".
+  -- The GUIDs stay in memory: they are never saved, said or recorded. Anything unclear counts as unreadable, which stops an arm.
+  local function readGroup()
+    local okGroup, inGroup = call(IsInGroup)
+    if not okGroup or secret(inGroup) then return nil, "unreadable" end
+    if not inGroup then return nil, "solo" end
+    local okRaid, inRaid = call(IsInRaid)
+    if not okRaid or secret(inRaid) then return nil, "unreadable" end
+    local units = { "player", "party1", "party2", "party3", "party4" }
+    if inRaid then
+      local okCount, size = call(GetNumGroupMembers)
+      if not okCount or type(size) ~= "number" or secret(size) then return nil, "unreadable" end
+      units = {}
+      for index = 1, math.min(size, 40) do units[#units + 1] = "raid" .. index end
+    end
+    local group = { members = {}, count = 0 }
+    for _, unit in ipairs(units) do
+      local okGuid, guid = call(UnitGUID, unit)
+      if not okGuid then return nil, "unreadable" end
+      if guid ~= nil then
+        if secret(guid) or type(guid) ~= "string" or guid == "" then return nil, "unreadable" end
+        if not group.members[guid] then
+          group.members[guid] = true
+          group.count = group.count + 1
+        end
+        local okLeader, leads = call(UnitIsGroupLeader, unit)
+        if okLeader and not secret(leads) and leads then group.leader = guid end
+      end
+    end
+    if group.leader == nil then return nil, "unreadable" end
+    return group
+  end
+
   -- Is one of the game's own roll frames showing this roll?
   local function stockFrameShown(rollId)
     for index = 1, 4 do
@@ -209,6 +272,20 @@ function RollTest.new(context)
   ---------------------------------------------------------------------------------------------------------------
 
   local function armActive() return armed ~= nil and now() <= armed.untilAt end
+
+  -- Why the arm must stop now (a key of STOPPED), or nil while it may go on: still in a group, inside a dungeon or raid, with the
+  -- leader of the arm's time and nobody who was not there at the arm. Members who left do not count.
+  local function guardProblem()
+    if not armed then return nil end
+    local group, why = readGroup()
+    if not group then return why end
+    if not insideRun() then return "outside" end
+    if group.leader ~= armed.leader then return "leader" end
+    for guid in pairs(group.members) do
+      if not armed.members[guid] then return "joined" end
+    end
+    return nil
+  end
 
   local function lookAgain(row, rollId, field)
     row[field .. "Open"] = open[rollId] ~= nil
@@ -327,23 +404,35 @@ function RollTest.new(context)
     if armed and not armActive() then expire() end
     if not armed then return end
     local kind, delay, mine = armed.kind, armed.delay, armed.generation
+    -- The arm's checks, before anything is sent or scheduled: a roll of another group or outside the run stops the arm instead.
+    local problem = guardProblem()
+    if problem then
+      add("actions", { t = round(now()), rollId = rollId, kind = kind, how = "armed", delay = delay, result = "not sent: " .. STOPPED[problem] })
+      self.disarm(STOPPED[problem])
+      return
+    end
     roll.armed = kind
     if delay <= 0 then
       act(rollId, kind, "armed", 0)
       return
     end
     after(delay, function()
-      -- Only for the arm that scheduled it, while it lasts, and when nothing answered the roll meanwhile (a typed command).
-      local why
+      -- Only for the arm that scheduled it, while it lasts, when nothing answered the roll meanwhile (a typed command), and while
+      -- the arm's checks still hold right now (a change the game sent no event for stops the arm here).
+      local why, stop
       if not (armed and armed.generation == mine) then
         why = armed and "armed again" or "disarmed"
       elseif not armActive() then
         why = "ran out"
       elseif acted[rollId] ~= nil then
         why = "answered"
+      else
+        stop = guardProblem()
+        if stop then why = STOPPED[stop] end
       end
       if why then
         add("actions", { t = round(now()), rollId = rollId, kind = kind, how = "armed", delay = delay, result = "not sent: " .. why })
+        if stop then self.disarm(STOPPED[stop]) end
         return
       end
       act(rollId, kind, "armed", delay)
@@ -393,7 +482,15 @@ function RollTest.new(context)
     row.ours = row.sync or (mine ~= nil and mine.type == rollType and now() - mine.t <= RollTest.QUESTION_WINDOW)
     add("confirms", row)
     waiting[rollId] = { rollType = rollType, t = now(), record = row }
-    if armActive() and armed.confirm and row.ours then confirm(rollId, "armed") end
+    if armActive() and armed.confirm and row.ours then
+      -- The arm's checks again: an OK pressed by the arm is an answer too. A stopped arm leaves the question to the player.
+      local problem = guardProblem()
+      if problem then
+        self.disarm(STOPPED[problem])
+      else
+        confirm(rollId, "armed")
+      end
+    end
   end
 
   local function onWon(link, quantity, rollType, roll, upgraded)
@@ -548,9 +645,10 @@ function RollTest.new(context)
       add("logins", { t = round(now()), login = plain(login), reload = plain(reload), optout = optout() })
       if armed then self.disarm("a loading screen") end
       rebuildOpen()
-    elseif event == "GROUP_ROSTER_UPDATE" then
-      local ok, inGroup = call(IsInGroup)
-      if armed and ok and not inGroup then self.disarm("you left the group") end
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" then
+      -- The arm's checks: leaving the group, a new leader, someone new, or a zone outside a dungeon or raid stops it.
+      local problem = guardProblem()
+      if problem then self.disarm(STOPPED[problem]) end
     end
   end
 
@@ -580,6 +678,8 @@ function RollTest.new(context)
     try(function() frame:RegisterEvent("LOOT_OPENED") end)
     try(function() frame:RegisterEvent("PLAYER_ENTERING_WORLD") end)
     try(function() frame:RegisterEvent("GROUP_ROSTER_UPDATE") end)
+    try(function() frame:RegisterEvent("PARTY_LEADER_CHANGED") end)
+    try(function() frame:RegisterEvent("ZONE_CHANGED_NEW_AREA") end)
     frame:SetScript("OnEvent", function(_, event, ...)
       -- Never let an error here reach the player mid-raid: keep it in the record.
       local ok, problem = pcall(onEvent, event, ...)
@@ -621,17 +721,30 @@ function RollTest.new(context)
   end
 
   function self.arm(kind, delay, withConfirm)
+    -- Taken only in a group, inside a dungeon or raid, so that it never answers the rolls of a group joined later or elsewhere.
+    local group, problem = readGroup()
+    if group and not insideRun() then group, problem = nil, "outside" end
+    if not group then
+      if armed then self.disarm(STOPPED[problem]) end -- an older arm whose checks no longer hold either
+      add("actions", { t = round(now()), kind = "refused", arm = kind, why = REFUSED[problem], instance = instanceKind() })
+      say("not armed: " .. REFUSED[problem] .. ". Arm inside the dungeon or raid, in its group.")
+      return
+    end
     generation = generation + 1
     local mine = generation
-    armed = { kind = kind, delay = delay, confirm = withConfirm, untilAt = now() + RollTest.ARM_SECONDS, generation = mine }
+    armed = {
+      kind = kind, delay = delay, confirm = withConfirm, untilAt = now() + RollTest.ARM_SECONDS, generation = mine,
+      leader = group.leader, members = group.members,
+    }
     after(RollTest.ARM_SECONDS, function()
       if armed and armed.generation == mine then expire() end
     end)
-    add("actions", { t = round(now()), kind = "arm", arm = kind, delay = delay, confirm = withConfirm or nil })
+    add("actions", { t = round(now()), kind = "arm", arm = kind, delay = delay, confirm = withConfirm or nil, members = group.count, instance = instanceKind() })
     say("armed: every roll that starts in the next " .. math.floor(RollTest.ARM_SECONDS / 60) .. " minutes gets " .. kind
       .. (delay > 0 and (" " .. delay .. " s after it starts") or " the moment it starts")
       .. (withConfirm and ", and OK on the game's bind-on-pickup question" or "")
-      .. ". Don't click the roll window. /im rolltest off stops it.")
+      .. ". Don't click the roll window. It stops if you leave the group or the instance, the leader changes or someone joins;"
+      .. " /im rolltest off stops it too.")
   end
 
   -- why: nil for a typed off, else what disarmed it ("a loading screen", "you left the group").

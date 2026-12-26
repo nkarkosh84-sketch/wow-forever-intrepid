@@ -31,7 +31,7 @@
       "zoneId": 991,
       "note": "Tanks first; then DPS, see |notes| in Discord",
       "lines": [
-        { "k": 1, "awarded": true },
+        { "k": 1, "awarded": true, "awardedAt": "2026-12-02" },
         { "k": 2 },
         { "text": "any warlock who didn't get the cloak" },
         { "k": 1 }

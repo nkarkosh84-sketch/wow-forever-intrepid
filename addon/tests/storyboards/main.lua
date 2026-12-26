@@ -3,12 +3,12 @@
 -- loot session panel, the loot history and the version list docked in the main window as the addon docks them; the models are
 -- invented (ui/Sample.lua). Invented names only.
 
-local FILES = { "core/Names", "core/Council", "core/History", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/SessionPanel", "ui/HistoryWindow",
+local FILES = { "core/Names", "core/Council", "core/History", "core/PriorityView", "ui/Kit", "ui/Sample", "ui/Confirm", "ui/SessionPanel", "ui/HistoryWindow",
   "ui/VersionWindow", "ui/MainWindow", "ui/MinimapButton" }
 
 return function(story)
   story.describe("Main window",
-    "One window with a tab for each part of the addon, along the bottom: Loot session, History, Raid Desk, Group and Settings. "
+    "One window with a tab for each part of the addon, along the bottom: Loot session, History, Priorities, Raid Desk, Group and Settings. "
     .. "Answer window and Voting window, bottom right on every tab, open those two windows "
     .. "again. The minimap button opens and closes it; it can be dragged around the minimap. Since 0.0.33 Loot session and Raid Desk "
     .. "show only for the guild rank Officer Alt and higher (or a session of one's own): a raider's window has History, Group and "
@@ -45,6 +45,7 @@ return function(story)
       },
       audience = extra.audience and function() return extra.audience end or nil,
       deskModel = Sample.desk,
+      prioritiesModel = Sample.priorities,
       councilModel = function() return Sample.council() end,
       settingsModel = function()
         return { rank = "Officer Alt", minimapShown = true, version = "0.0.29",
@@ -68,12 +69,27 @@ return function(story)
   story.snap("History: the loot master's own awards and the ones they saw, with Export")
 
   game.fire(main.parts.tabs[3].button, "OnClick", "LeftButton")
-  story.snap("Raid Desk: import a night, export the awards, the drop list")
+  for _, entry in ipairs(main.parts.priorities.itemRows) do -- (the Blade picked: Glass Spire's item is the first on screen)
+    if game.visible(entry.label) and game.state(entry.label).text == "Blade of the Fixture" then
+      game.fire(entry.frame, "OnClick", "LeftButton")
+    end
+  end
+  story.snap("Priorities: the guild's loot priorities in the addon, read only; the Blade picked, the player's own line on a lighter "
+    .. "ground")
+
+  main.parts.priorities.mine:SetChecked(true)
+  game.fire(main.parts.priorities.mine, "OnClick", "LeftButton")
+  story.snap("Priorities, Only mine: the items the player is on and has not received")
+  main.parts.priorities.mine:SetChecked(false)
+  game.fire(main.parts.priorities.mine, "OnClick", "LeftButton")
 
   game.fire(main.parts.tabs[4].button, "OnClick", "LeftButton")
-  story.snap("Group: the addon versions in the group, and who is on the council")
+  story.snap("Raid Desk: import a night, export the awards, the drop list")
 
   game.fire(main.parts.tabs[5].button, "OnClick", "LeftButton")
+  story.snap("Group: the addon versions in the group, and who is on the council")
+
+  game.fire(main.parts.tabs[6].button, "OnClick", "LeftButton")
   story.snap("Settings: Quick Session Mode (what it keeps now, and Reset), the minimap button, the key, the version")
 
   game.fire(main.parts.tabs[1].button, "OnClick", "LeftButton")
@@ -90,8 +106,10 @@ return function(story)
 
   -- A raider (below Officer Alt): three tabs, and the window opens on History, the awards they saw
   local raiderMain, raiderGame = open(nil, nil, { audience = { lootMaster = false }, raider = true })
-  story.snap("A raider's window: History, Group and Settings; the awards they saw, no Export")
-  raiderGame.fire(raiderMain.parts.tabs[4].button, "OnClick", "LeftButton")
+  story.snap("A raider's window: History, Priorities, Group and Settings; the awards they saw, no Export")
+  raiderGame.fire(raiderMain.parts.tabs[3].button, "OnClick", "LeftButton")
+  story.snap("A raider's Priorities tab: the same lists, read only")
+  raiderGame.fire(raiderMain.parts.tabs[5].button, "OnClick", "LeftButton")
   story.snap("A raider's Group tab")
 
   -- Start with a night copied three days ago: the line under the status says what the awards would be filed under, in orange, and

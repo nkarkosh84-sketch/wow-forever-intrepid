@@ -1,7 +1,7 @@
 -- The entry point (IntrepidManager/IntrepidManager.lua) with a stand-in for the game: /im, /im selftest and the
 -- saved variables. Invented names only. See AGENTS.md.
 
-local MODULES = { "Crc32", "Json", "Envelope", "Names", "Ids", "Check", "Night", "Marks", "Awards", "Council", "Votes", "Version", "SelfTestSamples", "SelfTest", "DropLog", "Drops", "History", "Seen" }
+local MODULES = { "Crc32", "Json", "Envelope", "Names", "Ids", "Check", "Night", "PriorityView", "Marks", "Awards", "Council", "Votes", "Version", "SelfTestSamples", "SelfTest", "DropLog", "Drops", "History", "Seen" }
 
 -- Loads the entry point the way the client does, with its own global environment made of stand-ins.
 -- `options` can set inCombat, noTimer, noBuildInfo and a stand-in `bit`.
@@ -147,7 +147,7 @@ test("the help lines have no pipe characters either", function()
     eq((line:gsub("^|cff66ccffIntrepid Manager:|r ", "")):find("|", 1, true), nil)
   end
   is_true(game.output():find("/im window [main, session, import, export, history, voting, icons, picker or confirm] [roomy] [flat], /im facts [label], /im inspect", 1, true) ~= nil)
-  is_true(game.output():find("Commands: /im (opens or closes the main window: Loot session, History, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version", 1, true) ~= nil)
+  is_true(game.output():find("Commands: /im (opens or closes the main window: Loot session, History, Priorities, Raid Desk, Group and Settings), /im show (opens it), /im help (this list), /im version", 1, true) ~= nil)
 end)
 
 test("/im window hands the words to the demo windows, which are made once, with the saved variables and the chat", function()

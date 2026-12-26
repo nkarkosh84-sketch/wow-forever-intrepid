@@ -22,19 +22,29 @@
 // 10. A text over its limit, a blank required text or an id the spec refuses is sent as it is, with a warning: the addon then skips that row and says
 //     so, which is better than a silently cut note or a changed name.
 // 11. Over 100,000 characters (section 11, the paste limit tested in the game) the string is refused, and the leader is asked to narrow the zones.
+// 12. Scope and revisions (draft 6, ADDON-004): `scope` says what the copy covers, `{}` for the whole phase or the sorted `zones` it was narrowed to, so
+//     the addon can merge it with an earlier copy (a priority missing from what the copy covers was removed). Each priority carries its `rev` (the
+//     app's revision, which every edit, reorder, hide and show raises), left out on a priority from before the Log began.
+// 13. Zone names (draft 7, ADDON-004): one entry per zoneId of a priority or boss in the string that the drop tables (`tables`) name, with the
+//     table's name trimmed and cut to RAID_ZONE_NAME_MAX code points (as a raid keeps a zone's name; counted in code points, so a cut never splits
+//     a character), A to Z by name. A zone the tables do not name, or name blank or with a NUL, gets no entry: the addon then calls it "Zone <id>".
+// 14. Received dates (draft 8, ADDON-004): a line marked awarded carries `awardedAt`, the date of the award it stands on (listingProgress's
+//     receipt for that line: the raid's date, as the award keeps it), only when that is a day on the calendar written YYYY-MM-DD. Otherwise the
+//     line is still awarded, with no date: the addon then shows RECEIVED without one.
 
 import { listingProgress, priorityLookup } from '../../shared/game/completion.ts'
 import { makeWho, readLines } from '../../shared/game/candidates.ts'
-import { phaseNoOf } from '../../shared/game/phases.ts'
-import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightPlayer, type NightPriority, type NightRaid } from './nightString.ts'
+import { isCalendarDate, phaseNoOf } from '../../shared/game/phases.ts'
+import { RAID_ZONE_NAME_MAX } from '../../shared/game/zoneList.ts'
+import { encodeNight, type NightBoss, type NightKnown, type NightLine, type NightModel, type NightPlayer, type NightPriority, type NightRaid, type NightZone } from './nightString.ts'
 
 // Structural types, so Node runs the tests directly. PlayerRecord, PriorityRecord, AwardRecord, RaidRecord (guildApi.ts) and LootTableCapture
 // (shared/game/lootTables.ts) satisfy them.
 type Player = { id: string; name: string; surname?: string; className: string; role?: string; mainId?: string }
-type Priority = { id: string; item: string; encounter: string; rankedPlayers: string[]; rankedIds?: string[]; councilNote: string; itemId?: number; zoneId?: number; npcId?: number; phaseNo?: number; carriedFrom?: string; hidden?: true }
+type Priority = { id: string; item: string; encounter: string; rankedPlayers: string[]; rankedIds?: string[]; councilNote: string; itemId?: number; zoneId?: number; npcId?: number; phaseNo?: number; carriedFrom?: string; rev?: number; hidden?: true }
 type Award = { id?: string; priorityId?: string; item: string; recipient: string; recipientId?: string; awardedAt?: string; createdAt?: unknown; phaseNo?: number; status?: unknown; sourceKind?: string; sourceId?: string; sourceRev?: number }
 type Raid = { id: string; date: string; name: string; size: 10 | 20 | 40 }
-type Table = { zoneId: number; sources: readonly { npcId: number; name: string }[] }
+type Table = { zoneId: number; name?: string; sources: readonly { npcId: number; name: string }[] }
 
 export type NightInput = {
   /** This string's own id, new each time (newNightId). */
@@ -53,7 +63,7 @@ export type NightInput = {
   raid?: Raid
   /** The ids of the night's locked roster, when the app has one. */
   locked?: Iterable<string>
-  /** The phase's drop tables, for the bosses the addon can name from a corpse. */
+  /** The phase's drop tables, for the bosses the addon can name from a corpse and the names of their zones. */
   tables?: readonly Table[]
   /** Narrow the priorities to these zones (a priority with no zone stays). */
   zones?: Iterable<number>
@@ -76,6 +86,12 @@ export const codePoints = (text: string) => [...text].length
 const isBlank = (text: string) => text.replace(/^ +| +$/g, '') === ''
 const present = (text: string | undefined) => (text === undefined || isBlank(text) ? undefined : text)
 const gameId = (value: number | undefined) => (isGameId(value) ? value : undefined)
+const revision = (value: number | undefined) => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined)
+/** The date a received line carries (choice 14): its award's, when it is a day on the calendar; else none. */
+const receivedOn = (award: Award | undefined): { awardedAt?: string } => {
+  const at: unknown = award?.awardedAt
+  return typeof at === 'string' && isCalendarDate(at) ? { awardedAt: at } : {}
+}
 
 /** A new id for a night string: `n-` and twelve random letters and digits. */
 export function newNightId(random: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array = (bytes) => crypto.getRandomValues(bytes)): string {
@@ -144,6 +160,7 @@ export function buildNight(input: NightInput): NightResult {
     const progress = listingProgress(priority, awards, lookup, who)
     const lines = readLines(priority).flatMap((line, index): NightLine[] => {
       const awarded = progress.received[index] ? true : undefined
+      const dated = awarded ? receivedOn(progress.receipts[index]) : {}
       if (line.kind === 'note') {
         if (isBlank(line.text)) return []
         tooLong(line.text, NIGHT_LIMITS.lineText, `${label}'s note "${line.text}"`)
@@ -151,13 +168,14 @@ export function buildNight(input: NightInput): NightResult {
       }
       const key = who.lineKey(line)
       const k = key?.startsWith('id:') ? kOf.get(key.slice(3)) : undefined
-      if (k !== undefined) return [{ k, awarded }]
+      if (k !== undefined) return [{ k, awarded, ...dated }]
       required(line.name, NIGHT_LIMITS.fullName, `${label}'s line "${line.name}"`)
-      return [{ name: line.name, awarded }]
+      return [{ name: line.name, awarded, ...dated }]
     })
     if (lines.length > NIGHT_LIMITS.lines) warnings.push(`${label} has more than ${NIGHT_LIMITS.lines} lines; the addon will skip it.`)
     return {
       id: priority.id,
+      rev: revision(priority.rev),
       item: priority.item,
       itemId: gameId(priority.itemId),
       encounter: priority.encounter === '' ? undefined : priority.encounter,
@@ -194,6 +212,17 @@ export function buildNight(input: NightInput): NightResult {
     }
   }
 
+  // Zone names (choice 13).
+  const usedZones = new Set([...priorityZones, ...bosses.flatMap((boss) => (boss.zoneId === undefined ? [] : [boss.zoneId]))])
+  const zoneNames = new Map<number, string>()
+  for (const table of input.tables ?? []) {
+    if (!usedZones.has(table.zoneId) || zoneNames.has(table.zoneId) || table.name === undefined) continue
+    const name = [...table.name.trim()].slice(0, RAID_ZONE_NAME_MAX).join('')
+    if (isBlank(name) || name.includes('\u0000')) continue
+    zoneNames.set(table.zoneId, name)
+  }
+  const zoneList: NightZone[] = [...zoneNames].map(([zoneId, name]) => ({ zoneId, name })).sort((a, b) => a.name.localeCompare(b.name) || a.zoneId - b.zoneId)
+
   // Raid (choice 4).
   let raid: NightRaid | undefined
   if (input.raid) {
@@ -205,16 +234,21 @@ export function buildNight(input: NightInput): NightResult {
     }
   }
 
+  // Scope (choice 12).
+  const scope = zones === undefined ? {} : { zones: [...zones].filter(isGameId).sort((a, b) => a - b) }
+
   const model: NightModel = {
     schema: 1,
     id: input.id,
     at: input.at,
     by: input.by,
     phase: input.phase,
+    scope,
     raid,
     known: knownList.length > 0 ? knownList : undefined,
     roster,
     bosses: bosses.length > 0 ? bosses : undefined,
+    zones: zoneList.length > 0 ? zoneList : undefined,
     priorities,
   }
   return { model, warnings }

@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "id": "n-8hr3le02yz",
+  "at": 1796866200,
+  "by": "RaidDesk/2026.12.10",
+  "phase": 1,
+  "scope": {
+    "zones": [
+      991
+    ]
+  },
+  "raid": {
+    "id": "raid-1209",
+    "date": "2026-12-09",
+    "name": "Wednesday Test Night",
+    "size": 20
+  },
+  "known": [
+    {
+      "id": "s-tpg4mo-k3p9-1",
+      "rev": 1796262300
+    },
+    {
+      "id": "s-tpg4mo-k3p9-2",
+      "rev": 1796263500
+    },
+    {
+      "id": "s-tpt2u0-q4tz-1",
+      "rev": 1796866501
+    }
+  ],
+  "roster": [
+    {
+      "k": 1,
+      "id": "AbCdEfGhIjKlMnOpQr01",
+      "name": "Jorren",
+      "surname": "Ashvale",
+      "class": "Warrior",
+      "role": "Tank",
+      "locked": true
+    },
+    {
+      "k": 2,
+      "id": "AbCdEfGhIjKlMnOpQr02",
+      "name": "Mirelle",
+      "surname": "Dunmore",
+      "class": "Priest",
+      "role": "Healer",
+      "locked": true
+    },
+    {
+      "k": 3,
+      "id": "AbCdEfGhIjKlMnOpQr07",
+      "name": "Halla",
+      "surname": "Brindle",
+      "class": "Druid",
+      "role": "Healer",
+      "locked": true
+    },
+    {
+      "k": 4,
+      "id": "AbCdEfGhIjKlMnOpQr03",
+      "name": "Tobin",
+      "surname": "Ashvale",
+      "class": "Rogue",
+      "role": "Melee",
+      "main": 1
+    },
+    {
+      "k": 5,
+      "id": "AbCdEfGhIjKlMnOpQr04",
+      "name": "Zoë",
+      "surname": "Ærinwald",
+      "class": "Mage",
+      "role": "Ranged",
+      "locked": true
+    },
+    {
+      "k": 6,
+      "id": "AbCdEfGhIjKlMnOpQr05",
+      "name": "Pell",
+      "class": "Hunter",
+      "role": "Ranged"
+    },
+    {
+      "k": 7,
+      "id": "AbCdEfGhIjKlMnOpQr06",
+      "name": "Orrin"
+    }
+  ],
+  "bosses": [
+    {
+      "npcId": 990001,
+      "name": "Grimtooth the Test Boss",
+      "zoneId": 991
+    },
+    {
+      "npcId": 990002,
+      "name": "Matron Vexa'ri",
+      "zoneId": 991
+    }
+  ],
+  "zones": [
+    {
+      "zoneId": 991,
+      "name": "Hollow Test Barrow"
+    }
+  ],
+  "priorities": [
+    {
+      "id": "pr-blade",
+      "rev": 3,
+      "item": "Blade of the Fixture",
+      "itemId": 900001,
+      "encounter": "Grimtooth the Test Boss",
+      "npcId": 990001,
+      "zoneId": 991,
+      "note": "Tanks first; then DPS, see |notes| in Discord",
+      "lines": [
+        {
+          "k": 2
+        },
+        {
+          "k": 1,
+          "awarded": true,
+          "awardedAt": "2026-12-02"
+        },
+        {
+          "text": "any warlock who didn't get the cloak"
+        },
+        {
+          "k": 1
+        }
+      ]
+    },
+    {
+      "id": "pr-ring",
+      "rev": 1,
+      "item": "Ring of the Second Copy",
+      "itemId": 900003,
+      "encounter": "Grimtooth the Test Boss",
+      "npcId": 990001,
+      "zoneId": 991,
+      "lines": [
+        {
+          "k": 5
+        },
+        {
+          "k": 3
+        }
+      ]
+    },
+    {
+      "id": "pr-typed",
+      "rev": 1,
+      "item": "Item Typed by Hand",
+      "encounter": "Trash",
+      "lines": [
+        {
+          "name": "Garrick Vole"
+        }
+      ]
+    }
+  ]
+}

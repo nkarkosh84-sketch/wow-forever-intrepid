@@ -1850,6 +1850,27 @@ test("Quick Session Mode on the night's raid; a box left clear keeps nothing, an
   is_true(said(master, "Filed under: Late pugs (no raid)."))
 end)
 
+test("a raid that came by the priority sync: Start asks, Quick Session Mode does not answer for it, and once chosen it asks no more", function()
+  local scene = pair({ exchange = true })
+  local master = scene.master
+  loadNight(master, 1, RAID)
+  master.db.night.raidSynced = true
+  master.db.settings = { quickSession = { choice = "night" } }
+  local requests = asking(master)
+  queue(scene, 101)
+  master.council.start("60")
+  eq(#requests, 1)
+  eq(master.council.session().state, "building")
+  deep_eq(requests[1].question.warnings, { "This raid came with another officer's copy." })
+  requests[1].choose("night", nil, true)
+  eq(master.council.session().filed.raid, "raid-20261209")
+  eq(master.db.night.raidSynced, nil)
+  nextSession(scene, 102)
+  master.council.start("60")
+  eq(#requests, 1)
+  eq(master.council.session().state, "running")
+end)
+
 test("Quick Session Mode on Practice fits outside a group only; in a group Start asks again", function()
   local scene = alone({ exchange = true })
   local master = scene.master

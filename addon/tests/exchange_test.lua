@@ -69,6 +69,19 @@ test("the night is kept as it was accepted and told in a sentence, and a new one
   eq(db.night.id, "n-another")
 end)
 
+test("a later copy of the same phase is merged into the night: Import says what it changed, and what it removed is remembered", function()
+  local exchange, db = engine()
+  eq(exchange.importNight(Night.read(read_file(SPEC .. "fixtures/night-small.j.txt"))).ok, true)
+  local answer = exchange.importNight(Night.read(read_file(SPEC .. "fixtures/night-scoped.j.txt")))
+  eq(answer.ok, true)
+  is_true(answer.message:find("Changes: 1 new (Ring of the Second Copy), 1 changed (Blade of the Fixture), 1 removed", 1, true) ~= nil)
+  eq(db.night.id, "n-8hr3le02yz")
+  eq(#db.night.priorities, 3)
+  eq(db.night.priorities[1].from, 1796866200)
+  eq(db.night.removed["pr-cloak"], 1796866200)
+  is_true(exchange.nightText():find("7 players, 3 priorities", 1, true) ~= nil)
+end)
+
 test("a string that did not read, or an open session, keeps the night the addon has", function()
   local exchange, db, _, result = imported()
   local before = db.night
@@ -924,4 +937,82 @@ test("Delete this session: awards of either log go, their items' slots too, and 
   -- nothing asked, nothing deleted
   eq(exchange.deleteAwards(nil), 0)
   eq(exchange.deleteAwards({}), 0)
+end)
+
+-- A copy that came by the priority sync (ADDON-004): the raid sessions are filed under stays the player's -----------------------
+local function copyFor(id, at, raid)
+  local result = Night.read(NIGHT_TEXT)
+  result.model.id, result.model.at, result.raid = id, at, raid
+  return result
+end
+local OTHER = { id = "raid-other", date = "2026-12-10", name = "Other|Team", size = 20 }
+
+test("a synced copy keeps the raid the player pasted, as old as its own copy, and says so; after 18 hours it takes the copy's", function()
+  local exchange, db, clock, result = imported()
+  local at = result.model.at
+  clock.t = at + 3600
+  local answer = exchange.importNight(copyFor("n-two", at + 3600, OTHER), true)
+  is_true(string.find(answer.message, "Your raid stays Synthetic Test Night.", 1, true) ~= nil)
+  eq(db.night.id, "n-two")
+  local filing = exchange.filing()
+  eq(filing.raid.id, "raid-20261209")
+  eq(filing.copied, at)
+  eq(filing.ask, false)
+  eq(exchange.fileUnder("night").raid, "raid-20261209")
+  eq(exchange.fileUnder("night").copied, at)
+  -- a copy that names no raid takes none away
+  exchange.importNight(copyFor("n-three", at + 7200, nil), true)
+  eq(exchange.filing().raid.id, "raid-20261209")
+  -- the same raid again: as new as the copy
+  exchange.importNight(copyFor("n-four", at + 7300, { id = "raid-20261209", date = "2026-12-09", name = "Renamed", size = 40 }), true)
+  eq(exchange.filing().raid.name, "Renamed")
+  eq(exchange.filing().copied, at + 7300)
+  eq(exchange.filing().synced, nil)
+  -- the day after: the player's raid is over
+  clock.t = at + 7300 + 18 * 3600 + 1
+  answer = exchange.importNight(copyFor("n-five", clock.t, OTHER), true)
+  eq(string.find(answer.message, "Your raid stays", 1, true), nil)
+  eq(exchange.filing().raid.id, "raid-other")
+  eq(exchange.filing().ask, true)
+end)
+
+test("a raid that came by the sync is asked about until the player chooses it; then a later copy does not take it", function()
+  local exchange, _, clock = engine()
+  exchange.importNight(copyFor("n-two", clock.t, OTHER), true)
+  local filing = exchange.filing()
+  eq(filing.synced, true)
+  eq(filing.old, false)
+  eq(filing.ask, true)
+  local question = exchange.filingQuestion()
+  deep_eq(question.warnings, { "This raid came with another officer's copy." })
+  deep_eq(question.choices[1], { id = "night", before = "File under ", name = "Other|Team", after = ", Thu, Dec 10" })
+  deep_eq(exchange.logQuestion().warnings, { "This raid came with another officer's copy." })
+  -- not chosen yet: the next copy's raid takes its place
+  exchange.importNight(copyFor("n-three", clock.t + 10, { id = "raid-third", date = "2026-12-10", name = "Third Team", size = 20 }), true)
+  eq(exchange.filing().raid.id, "raid-third")
+  exchange.chooseRaid()
+  eq(exchange.filing().ask, false)
+  exchange.importNight(copyFor("n-four", clock.t + 20, OTHER), true)
+  eq(exchange.filing().raid.id, "raid-third")
+end)
+
+test("a synced copy without a raid is no choice of no raid: the next copy's raid comes in; a pasted one without is a choice", function()
+  local exchange, _, clock = engine()
+  exchange.importNight(copyFor("n-two", clock.t, nil), true)
+  eq(exchange.filing().synced, nil)
+  eq(exchange.filing().ask, false) -- (no raid to file under wrongly: the phase alone)
+  exchange.importNight(copyFor("n-three", clock.t + 10, OTHER), true)
+  eq(exchange.filing().raid.id, "raid-other")
+  exchange.importNight(copyFor("n-four", clock.t + 20, nil)) -- (pasted: no raid)
+  exchange.importNight(copyFor("n-five", clock.t + 30, OTHER), true)
+  eq(exchange.filing().raid, nil)
+  eq(exchange.filing().ask, false)
+end)
+
+test("a pasted copy dated in the future says so", function()
+  local exchange, _, clock = engine()
+  local answer = exchange.importNight(copyFor("n-ahead", clock.t + 301, OTHER))
+  is_true(string.find(answer.message, "The clock of the computer that made this copy is ahead", 1, true) ~= nil)
+  answer = exchange.importNight(copyFor("n-near", clock.t + 300, OTHER))
+  eq(string.find(answer.message, "clock", 1, true), nil)
 end)

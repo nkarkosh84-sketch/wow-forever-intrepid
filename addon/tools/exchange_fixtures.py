@@ -26,13 +26,15 @@ ROOT = ADDON.parent                               # the repository root
 FIXTURES = ROOT / "docs" / "spec" / "fixtures"
 
 # Field order is the canonical order: producers write fields in this order, and fixtures compare byte for byte.
-NIGHT = ["schema", "id", "at", "by", "phase", "raid", "known", "roster", "bosses", "priorities"]
+NIGHT = ["schema", "id", "at", "by", "phase", "scope", "raid", "known", "roster", "bosses", "zones", "priorities"]
+SCOPE = ["zones"]
 RAID = ["id", "date", "name", "size"]
 KNOWN = ["id", "rev"]
 PLAYER = ["k", "id", "name", "surname", "class", "role", "main", "locked"]
 BOSS = ["npcId", "name", "zoneId"]
-PRIORITY = ["id", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
-LINE = ["k", "name", "text", "awarded", "done"]
+ZONE = ["zoneId", "name"]
+PRIORITY = ["id", "rev", "item", "itemId", "encounter", "npcId", "zoneId", "note", "lines"]
+LINE = ["k", "name", "text", "awarded", "awardedAt", "done"]
 AWARDS = ["schema", "id", "at", "by", "awards"]
 AWARD = ["id", "rev", "session", "at", "date", "phase", "raid", "itemId", "item", "toId", "to", "pseudo", "decision",
          "priority", "encounter", "npcId", "zoneId", "label", "note", "delivery", "status"]
@@ -56,6 +58,8 @@ def canonical(kind, model):
     """The model with every object's fields in canonical order. Stops on a field the spec does not have."""
     if kind == "night":
         out = ordered(model, NIGHT, "night")
+        if "scope" in out:
+            out["scope"] = ordered(out["scope"], SCOPE, "scope")
         if "raid" in out:
             out["raid"] = ordered(out["raid"], RAID, "raid")
         if "known" in out:
@@ -63,6 +67,8 @@ def canonical(kind, model):
         out["roster"] = [ordered(p, PLAYER, f"roster[{i}]") for i, p in enumerate(out.get("roster", []))]
         if "bosses" in out:
             out["bosses"] = [ordered(b, BOSS, f"bosses[{i}]") for i, b in enumerate(out["bosses"])]
+        if "zones" in out:
+            out["zones"] = [ordered(z, ZONE, f"zones[{i}]") for i, z in enumerate(out["zones"])]
         out["priorities"] = [
             dict(ordered(p, PRIORITY, f"priorities[{i}]"),
                  lines=[ordered(line, LINE, f"priorities[{i}].lines[{j}]") for j, line in enumerate(p.get("lines", []))])
@@ -282,6 +288,20 @@ def optional(value, test):
     return value is None or test(value)
 
 
+DAYS_IN = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+
+def is_calendar_date(value):
+    """YYYY-MM-DD that is a day on the calendar (draft 8: a received line's date), February 29 only in a leap year."""
+    if not (isinstance(value, str) and DATE.fullmatch(value)):
+        return False
+    year, month, day = int(value[:4]), int(value[5:7]), int(value[8:])
+    if not 1 <= month <= 12:
+        return False
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    return 1 <= day <= (29 if month == 2 and leap else DAYS_IN[month - 1])
+
+
 def is_true(value):
     return value is None or value is True
 
@@ -298,6 +318,8 @@ def check_night(m):
     top_level(optional(m.get("known"), lambda v: isinstance(v, list) and all(
         isinstance(x, dict) and is_id(x.get("id")) and is_int(x.get("rev")) and x["rev"] >= 1 for x in v)), "known")
     top_level(optional(m.get("bosses"), lambda v: isinstance(v, list)), "bosses")
+    top_level(optional(m.get("scope"), lambda v: isinstance(v, dict) and optional(v.get("zones"), lambda z: isinstance(
+        z, list) and all(is_game_id(x) for x in z))), "scope")
     errors = []
 
     raid = m.get("raid")
@@ -336,6 +358,21 @@ def check_night(m):
         else:
             errors.append(f"boss:{index + 1}")
 
+    # The zone names (draft 7) only name headings: a zones that is not a list is left out (the row error "zones"), a wrong
+    # entry is a row error, and the first valid entry of a zoneId wins.
+    zones = m.get("zones")
+    if zones is not None and not isinstance(zones, list):
+        errors.append("zones")
+    else:
+        named = set()
+        for index, z in enumerate(zones or []):
+            ok = (isinstance(z, dict) and is_game_id(z.get("zoneId")) and z["zoneId"] not in named
+                  and is_text(z.get("name"), 80))
+            if ok:
+                named.add(z["zoneId"])
+            else:
+                errors.append(f"zone:{index + 1}")
+
     def line_ok(line):
         if not isinstance(line, dict) or sum(key in line for key in ("k", "name", "text")) != 1:
             return False
@@ -348,7 +385,8 @@ def check_night(m):
     for index, p in enumerate(m["priorities"]):
         pid = p.get("id") if isinstance(p, dict) else None
         first = is_id(pid) and pid not in seen
-        ok = (first and is_text(p.get("item"), 120) and optional(p.get("itemId"), is_game_id)
+        ok = (first and optional(p.get("rev"), lambda r: is_int(r) and r >= 1)
+              and is_text(p.get("item"), 120) and optional(p.get("itemId"), is_game_id)
               and is_text(p.get("encounter"), 120, required=False)
               and optional(p.get("npcId"), is_game_id) and optional(p.get("zoneId"), is_game_id)
               and is_text(p.get("note"), 500, required=False) and isinstance(p.get("lines"), list)
@@ -357,6 +395,15 @@ def check_night(m):
             seen.add(pid)
         if not ok:
             errors.append(pid if first else f"priority:{index + 1}")
+            continue
+        # A received line's date (draft 8) only dates its line: a wrong one (not a day on the calendar, or on a line that is not
+        # awarded) is left out with the row error "<id>/line:<n>", and the line and its priority stay.
+        for n, line in enumerate(p["lines"], 1):
+            if line.get("awardedAt") is None:
+                continue
+            if "text" in line or line.get("awarded") is not True or not is_calendar_date(line["awardedAt"]):
+                errors.append(f"{pid}/line:{n}")
+                del line["awardedAt"]
     return errors
 
 
@@ -953,6 +1000,35 @@ def night_content_cases():
         ("known-entry-not-an-object", [put(["known", 1], 7)], PAYLOAD),
         ("bosses-not-a-list", [put(["bosses"], {})], PAYLOAD),
         ("bosses-missing", [drop(["bosses"])], []),
+        # The scope (draft 6): what the copy covers. A wrong one would make the addon remove priorities it should keep.
+        ("scope-whole-phase", [put(["scope"], {})], []),
+        ("scope-zones", [put(["scope"], {"zones": [991, 992]})], []),
+        ("scope-zones-empty", [put(["scope"], {"zones": []})], []),
+        ("scope-not-an-object", [put(["scope"], [991])], PAYLOAD),
+        ("scope-zones-not-a-list", [put(["scope"], {"zones": 991})], PAYLOAD),
+        ("scope-zone-invalid", [put(["scope"], {"zones": [991, 0]})], PAYLOAD),
+        ("scope-zone-text", [put(["scope"], {"zones": ["991"]})], PAYLOAD),
+        # The zone names (draft 7): they only name headings, so nothing about them refuses the string.
+        ("zones-named", [put(["zones"], [{"zoneId": 991, "name": "Hollow Test Barrow"}, {"zoneId": 992, "name": "Sunken Fixture Halls"}])], []),
+        ("zones-empty", [put(["zones"], [])], []),
+        ("zones-not-a-list", [put(["zones"], {"zoneId": 991, "name": "Hollow Test Barrow"})], ["zones"]),
+        ("zones-text", [put(["zones"], "Hollow Test Barrow")], ["zones"]),
+        ("zone-not-an-object", [put(["zones"], [7])], ["zone:1"]),
+        ("zone-zoneid-missing", [put(["zones"], [{"name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-zoneid-zero", [put(["zones"], [{"zoneId": 0, "name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-zoneid-text", [put(["zones"], [{"zoneId": "991", "name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-zoneid-repeated", [put(["zones"], [{"zoneId": 991, "name": "Hollow Test Barrow"},
+                                                  {"zoneId": 991, "name": "Second Name"}])], ["zone:2"]),
+        ("zone-zoneid-after-a-wrong-one", [put(["zones"], [{"zoneId": 991, "name": " "},
+                                                           {"zoneId": 991, "name": "Hollow Test Barrow"}])], ["zone:1"]),
+        ("zone-name-missing", [put(["zones"], [{"zoneId": 991}])], ["zone:1"]),
+        ("zone-name-blank", [put(["zones"], [{"zoneId": 991, "name": "   "}])], ["zone:1"]),
+        ("zone-name-number", [put(["zones"], [{"zoneId": 991, "name": 991}])], ["zone:1"]),
+        ("zone-name-nul", [put(["zones"], [{"zoneId": 991, "name": "Hollow\u0000Barrow"}])], ["zone:1"]),
+        ("zone-name-80", [put(["zones"], [{"zoneId": 991, "name": long(80, "\u00e9")}])], []),
+        ("zone-name-81", [put(["zones"], [{"zoneId": 991, "name": long(81)}])], ["zone:1"]),
+        ("zone-one-wrong-of-three", [put(["zones"], [{"zoneId": 991, "name": "Hollow Test Barrow"}, {"zoneId": 992},
+                                                     {"zoneId": 993, "name": "Glass Test Spire"}])], ["zone:2"]),
         # The raid: a wrong one is ignored and reported.
         ("raid-date-format", [put(["raid", "date"], "12/09/2026")], ["raid"]),
         ("raid-date-missing", [drop(["raid", "date"])], ["raid"]),
@@ -1023,6 +1099,10 @@ def night_content_cases():
         ("priority-itemid-given", [put(["priorities", 3, "itemId"], 900009)], []),
         ("priority-encounter-121", [put(["priorities", 3, "encounter"], long(121))], ["pr-typed"]),
         ("priority-npcid-zero", [put(["priorities", 3, "npcId"], 0)], ["pr-typed"]),
+        ("priority-rev-given", [put(["priorities", 3, "rev"], 4)], []),
+        ("priority-rev-zero", [put(["priorities", 3, "rev"], 0)], ["pr-typed"]),
+        ("priority-rev-fraction", [put(["priorities", 3, "rev"], 2.5)], ["pr-typed"]),
+        ("priority-rev-text", [put(["priorities", 3, "rev"], "4")], ["pr-typed"]),
         ("priority-zoneid-zero", [put(["priorities", 3, "zoneId"], 0)], ["pr-typed"]),
         ("priority-note-501", [put(["priorities", 3, "note"], long(501))], ["pr-typed"]),
         ("priority-note-500", [put(["priorities", 3, "note"], long(500))], []),
@@ -1052,6 +1132,27 @@ def night_content_cases():
         ("line-note-500", [put(["priorities", 2, "lines", 2, "text"], long(500))], []),
         ("line-note-blank", [put(["priorities", 2, "lines", 2, "text"], "  ")], ["pr-cloak"]),
         ("line-note-and-name", [put(["priorities", 2, "lines", 2, "name"], "Garrick Vole")], ["pr-cloak"]),
+        # A received line's date (draft 8): a wrong one is left out of its line with a row error; the priority stays.
+        ("line-awardedat-on-a-name-line", [put(["priorities", 2, "lines", 1, "awardedAt"], "2025-12-03")], []),
+        ("line-awardedat-leap-day", [put(["priorities", 1, "lines", 1, "awardedAt"], "2024-02-29")], []),
+        ("line-awardedat-missing", [drop(["priorities", 1, "lines", 1, "awardedAt"])], []),
+        ("line-awardedat-not-a-leap-year", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-02-29")], ["pr-blade/line:1"]),
+        ("line-awardedat-century-not-leap", [put(["priorities", 1, "lines", 1, "awardedAt"], "1900-02-29")], ["pr-blade/line:1"]),
+        ("line-awardedat-day-31", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-11-31")], ["pr-blade/line:1"]),
+        ("line-awardedat-month-13", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-13-01")], ["pr-blade/line:1"]),
+        ("line-awardedat-day-zero", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-12-00")], ["pr-blade/line:1"]),
+        ("line-awardedat-short", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-12-2")], ["pr-blade/line:1"]),
+        ("line-awardedat-other-form", [put(["priorities", 1, "lines", 1, "awardedAt"], "12/02/2026")], ["pr-blade/line:1"]),
+        ("line-awardedat-with-time", [put(["priorities", 1, "lines", 1, "awardedAt"], "2026-12-02T20:00")], ["pr-blade/line:1"]),
+        ("line-awardedat-number", [put(["priorities", 1, "lines", 1, "awardedAt"], 20261202)], ["pr-blade/line:1"]),
+        ("line-awardedat-object", [put(["priorities", 1, "lines", 1, "awardedAt"], {"date": "2026-12-02"})], ["pr-blade/line:1"]),
+        ("line-awardedat-open-line", [put(["priorities", 1, "lines", 2, "awardedAt"], "2026-11-28")], ["pr-blade/line:2"]),
+        ("line-awardedat-open-note", [put(["priorities", 1, "lines", 3, "awardedAt"], "2026-11-28")], ["pr-blade/line:3"]),
+        ("line-awardedat-done-note", [put(["priorities", 2, "lines", 2, "awardedAt"], "2026-11-28")], ["pr-cloak/line:2"]),
+        ("line-awardedat-two-wrong", [put(["priorities", 1, "lines", 1, "awardedAt"], "x"),
+                                      put(lines + ["awardedAt"], "2026-11-28")], ["pr-blade/line:1", "pr-typed/line:1"]),
+        ("line-awardedat-on-a-skipped-priority", [put(["priorities", 1, "lines", 1, "awardedAt"], "x"),
+                                                  put(["priorities", 1, "lines", 2, "k"], 99)], ["pr-blade"]),
         # Several at once.
         ("several-rows-wrong", [put(["raid", "date"], "soon"), put(["roster", 3, "name"], ""), put(["bosses", 2, "npcId"], 0),
                                 put(["priorities", 3, "item"], "")], ["boss:2", "pr-typed", "raid", "roster:3"]),
@@ -1172,7 +1273,7 @@ def content_answer(entry):
     return "OK", sorted(errors)
 
 
-GOOD = [("night", "night-small"), ("night", "night-empty"), ("awards", "awards-small"), ("drops", "drops-small")]
+GOOD = [("night", "night-small"), ("night", "night-empty"), ("night", "night-scoped"), ("awards", "awards-small"), ("drops", "drops-small")]
 
 
 def wanted_files():
@@ -1317,6 +1418,7 @@ def synthetic_night(items, roster_size=60, lines_per_item=8, known=20, seed=1):
         boss = bosses[i % len(bosses)]
         lines = [{"k": rng.randint(1, roster_size)} for _ in range(lines_per_item)]
         lines[0]["awarded"] = True
+        lines[0]["awardedAt"] = "2026-12-02"  # (draft 8: the date of the award)
         if i % 5 == 0:
             lines.append({"text": "any caster who did not get the cloak"})
         priority = {"id": fid(), "item": f"Generated Item of the Night {i}", "itemId": 200000 + i,

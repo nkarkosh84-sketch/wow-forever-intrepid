@@ -209,7 +209,7 @@ A row **conflicts** when the app already has an award with its source id, and th
   - pseudo recipients are Skipped until section 10 changes;
   - an award imported before shows as Duplicate, Stale or Conflict ([Conflicts](#conflicts));
   - an award's `label` (draft 5, 2026-11-17: the name the loot master gave it in the addon) is the dungeon of its "dungeon · boss" text, in place of the priority's dungeon or the raid's. It's read when the award is created; a later rename isn't a conflict (open question 4);
-  - an award's `master` (draft 9, ADDON-004, #221: the full name of the loot master who made it) is its Recorded by. This repository's copy of the spec is draft 5 until ADDON-004 brings draft 9; the importer reads `master` as draft 9 defines it.
+  - an award's `master` (draft 9, ADDON-004, #221: the full name of the loot master who made it) is its Recorded by. This repository's copy of the spec is draft 8; drafts 9 and 10 come with ADDON-004's second part, and the importer reads `master` as draft 9 defines it.
   - an award with `test` true (draft 10, ADDON-004: made by the addon's sync test, `/im sync test`, never in a raid) is Skipped before any other category, "a test award from the addon; never saved", and nothing of it is written; any other `test` value is an Error. No export of the addon holds one, so this is the importer's second lock.
 - **A sample** from the draft's test files is in [`award-import-samples/awards-string.txt`](award-import-samples/awards-string.txt). It's one line, and all its names are invented.
 - **How it's built** (2026-11-28, `feat/award-import-addon`, `src/features/loot/awardsString.ts` and `awardImport.ts`):

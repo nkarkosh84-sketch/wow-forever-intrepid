@@ -24,7 +24,7 @@ const withName = (name: string, note?: string): NightModel => ({
 const SAFE = /^[\x20-\x7b\x7d\x7e]*$/
 
 describe('encodeNight and the fixtures', () => {
-  for (const name of ['night-small', 'night-empty']) {
+  for (const name of ['night-small', 'night-empty', 'night-scoped']) {
     it(`writes ${name}.j.txt byte for byte from its model`, () => {
       assert.equal(encodeNight(model(name)), fixture(`${name}.j.txt`))
     })
@@ -111,6 +111,17 @@ describe('encodeNight', () => {
   it('writes empty roster and priority lists, and an empty list of lines', () => {
     const payload = payloadOf(encodeNight({ ...empty, priorities: [{ id: 'pr1', item: 'Test Item', lines: [] }] }))
     assert.equal(payload, '{"schema":1,"id":"n-test","at":1796862600,"by":"RaidDesk/test","phase":0,"roster":[],"priorities":[{"id":"pr1","item":"Test Item","lines":[]}]}')
+  })
+
+  it('writes the zone names (draft 7) after the bosses, each as zoneId then name', () => {
+    const night = { ...empty, zones: [{ name: 'Hollow Test Barrow', zoneId: 991 }], bosses: [{ npcId: 990001, name: 'Grimtooth the Test Boss', zoneId: 991 }] }
+    assert.equal(payloadOf(encodeNight(night)), '{"schema":1,"id":"n-test","at":1796862600,"by":"RaidDesk/test","phase":0,"roster":[],"bosses":[{"npcId":990001,"name":"Grimtooth the Test Boss","zoneId":991}],"zones":[{"zoneId":991,"name":"Hollow Test Barrow"}],"priorities":[]}')
+    assert.throws(() => encodeNight({ ...empty, zones: [{ zoneId: 991, name: 'x', kind: 'raid' }] } as unknown as NightModel), /zones\[0\]: unknown fields kind/)
+  })
+
+  it("writes a received line's date (draft 8) after its awarded mark, on a character line and a name line", () => {
+    const night = { ...empty, roster: [{ k: 1, id: 'p1', name: 'Tess' }], priorities: [{ id: 'pr1', item: 'Test Item', lines: [{ awardedAt: '2026-11-28', k: 1, awarded: true }, { awardedAt: '2025-12-03', awarded: true, name: 'Garrick Vole' }, { k: 1 }] }] } as NightModel
+    assert.ok(payloadOf(encodeNight(night)).endsWith('"lines":[{"k":1,"awarded":true,"awardedAt":"2026-11-28"},{"name":"Garrick Vole","awarded":true,"awardedAt":"2025-12-03"},{"k":1}]}]}'))
   })
 
   it('refuses a field the spec does not have', () => {

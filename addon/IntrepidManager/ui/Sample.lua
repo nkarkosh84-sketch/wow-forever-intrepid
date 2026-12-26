@@ -310,3 +310,84 @@ end
 function Sample.council(rank)
   return { rank = rank or "Officer Alt", names = { "Jorren Ashvale", "Mirelle Dunmore", "Garrick Vole" } }
 end
+
+-- The Priorities tab on invented data: a night as the addon keeps it (game/Exchange's db.night), in two zones the copy names, one
+-- it does not name but its encounter does ("Glass Spire . Shard Lord": the zone Glass Spire, the boss Shard Lord), one nothing
+-- names ("Zone 994": its encounter is the boss alone) and no zone; every kind of list (received, finished notes, an open note only,
+-- nobody listed, everyone received, typed by hand without an item id). Received lines carry the date the copy gives them (spec
+-- draft 8), this year's and last year's, except Garrick Vole's on the Cloak (an award without one): seen in Sample.YEAR, 2026.
+-- Sample.ITEM_ICONS are pictures for its invented item ids (a stand-in C_Item.GetItemIconByID gives them in the storyboards).
+local DOT = " \194\183 " -- the Raid Desk writes an encounter as "<zone> . <boss>"
+Sample.YEAR = 2026 -- the year the sample is seen in (the storyboards' clock)
+Sample.ITEM_ICONS = {
+  [900101] = "Interface\\Icons\\INV_Sword_27", [900102] = "Interface\\Icons\\INV_Misc_Cape_18",
+  [900103] = "Interface\\Icons\\INV_Gauntlets_04", [900104] = "Interface\\Icons\\INV_Misc_Cape_02",
+  [900105] = "Interface\\Icons\\INV_Wand_07", [900106] = "Interface\\Icons\\INV_Boots_Plate_05",
+  [900107] = "Interface\\Icons\\INV_Helmet_08", [900108] = "Interface\\Icons\\INV_Jewelry_Ring_14",
+  [900109] = "Interface\\Icons\\INV_Belt_13", [900110] = "Interface\\Icons\\INV_Bracer_07",
+  [900111] = "Interface\\Icons\\INV_Misc_Gem_01", [900112] = "Interface\\Icons\\INV_Belt_03",
+  [900113] = "Interface\\Icons\\INV_Misc_Idol_02",
+}
+
+function Sample.prioritiesNight()
+  local roster = {}
+  for k, player in ipairs(Sample.roster(20)) do
+    local name, surname = string.match(player.name, "^(%S+) (.+)$")
+    roster[k] = { k = k, id = "p" .. k, name = name, surname = surname, class = player.class }
+  end
+  local function at(zone, boss) return zone .. DOT .. boss end
+  local function priority(id, item, itemId, zoneId, encounter, lines, note)
+    return { id = id, item = item, itemId = itemId, zoneId = zoneId, encounter = encounter, lines = lines, note = note }
+  end
+  local barrow, halls = "Hollow Test Barrow", "Sunken Fixture Halls"
+  return {
+    at = 1796866200 - 7200, phase = 1,
+    zones = { { zoneId = 991, name = barrow }, { zoneId = 992, name = halls } },
+    roster = roster,
+    bosses = {
+      { npcId = 990001, name = "Grimtooth the Test Boss", zoneId = 991 }, { npcId = 990002, name = "Matron Vexa'ri", zoneId = 991 },
+      { npcId = 990003, name = "Mordrek the Late", zoneId = 992 }, { npcId = 990004, name = "Warden of the Other Wing", zoneId = 992 },
+      { npcId = 990005, name = "Shard Lord", zoneId = 993 },
+    },
+    priorities = {
+      priority("pr-blade", "Blade of the Fixture", 900101, 991, at(barrow, "Grimtooth the Test Boss"),
+        { { k = 1, awarded = true, awardedAt = "2026-11-28" }, { k = 2 }, { k = 3 }, { text = "any warlock who didn't get the cloak" },
+          { k = 1 } },
+        "Tanks first; then DPS. Re-check the order after the second kill."),
+      priority("pr-cloak", "Cloak of the Mock", 900102, 991, at(barrow, "Grimtooth the Test Boss"),
+        { { name = "Garrick Vole", awarded = true }, { k = 5 }, { k = 7 }, { k = 9 } }),
+      priority("pr-gauntlets", "Gauntlets of Waiting", 900103, 991, at(barrow, "Grimtooth the Test Boss"),
+        { { k = 4 }, { k = 6 }, { k = 8 }, { k = 10 }, { k = 12 }, { k = 14 } }),
+      priority("pr-shawl", "Shawl of Finished Business", 900104, 991, at(barrow, "Matron Vexa'ri"),
+        { { k = 6, awarded = true, awardedAt = "2026-12-02" },
+          { name = "Aldebrand Featherstonehaugh-Quillingsworth", awarded = true, awardedAt = "2025-11-28" } }),
+      priority("pr-wand", "Wand of Nobody Yet", 900105, 991, at(barrow, "Matron Vexa'ri"), {}),
+      priority("pr-boots", "Boots of the Hollow", 900106, 992, at(halls, "Mordrek the Late"), { { k = 11 }, { k = 13 } }),
+      priority("pr-helm", "Helm of Specimens", 900107, 992, at(halls, "Mordrek the Late"),
+        { { k = 2, awarded = true, awardedAt = "2026-12-09" }, { k = 15 }, { k = 16 } }, "Healers' tier piece; then by attendance."),
+      priority("pr-ring", "Ring of Placeholders", 900108, 992, at(halls, "Mordrek the Late"),
+        { { k = 17 }, { text = "Paladins after the raid lead decides", done = true }, { k = 18 } }),
+      priority("pr-girdle", "Girdle of the Other Wing", 900109, 992, at(halls, "Warden of the Other Wing"), { { text = "Open roll" } }),
+      priority("pr-bracers", "Bracers of Wet Ink", 900110, 992, at(halls, "Warden of the Other Wing"), { { name = "Mirelle Dunmore" } }),
+      priority("pr-shard", "Shard of the Glass Spire", 900111, 993, at("Glass Spire", "Shard Lord"), { { k = 19 }, { k = 20 } }),
+      priority("pr-idol", "Idol of the Nameless Vault", 900113, 994, "Keeper of the Vault", { { k = 13 }, { k = 15 } }),
+      priority("pr-belt", "Belt of the Long Corridor", 900112, nil, "Trash", { { k = 19 }, { k = 20 } }),
+      priority("pr-pattern", "Pattern: Sample Robe", nil, nil, "", { { text = "the guild's tailor" } }),
+    },
+  }
+end
+
+-- The Priorities tab's model for the window's choices (`state`, as core/PriorityView.rows takes them), as the addon gives it to
+-- Mirelle Dunmore. options: night (another night; false for none), me, notes (default true), year (today's; default Sample.YEAR).
+function Sample.priorities(state, options)
+  options = options or {}
+  local night = options.night
+  if night == nil then night = Sample.prioritiesNight() end
+  local View = ns.PriorityView
+  local count = night and #night.priorities or 0
+  return {
+    headline = count > 0 and ("Copied 2 hours ago: " .. count .. (count == 1 and " priority." or " priorities.")) or View.EMPTY,
+    view = View.rows(night or nil, { notes = options.notes ~= false, me = options.me or "Mirelle Dunmore",
+      year = options.year or Sample.YEAR }, state),
+  }
+end
