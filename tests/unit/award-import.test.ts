@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
   answerAllConflicts, appChangeText, BEFORE_CURRENT_PHASE, BEFORE_DATED_PHASES, conflictChanges, copyControl, copyNoOf, IMPORT_INTO_FINISHED_PHASE, IMPORT_REASONS, identifyRows, importKey, importPhase,
-  importSummary, lastChangeIds, lastChangesOf, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, rowFields, sheetHash, sheetKey,
+  importSummary, lastChangeIds, lastChangesOf, matchCharacter, newCopyChoice, nextFreeSourceId, planImport, previewImport, recordedByShown, rowFields, sheetHash, sheetKey,
   type IdentifiedRow, type ImportChoices, type ImportContext, type NewImportedAward, type PreviewRow, type SavedAward,
 } from '../../src/features/loot/awardImport.ts'
 import { readSheet, SHEET_COLUMNS, type SheetCells } from '../../src/features/loot/sheetReader.ts'
@@ -267,6 +267,12 @@ describe('the worked examples (design section 6)', () => {
     assert.equal(row.tickable, false)
     assert.equal(row.outcome, 'none')
   })
+  it("2. The same row again with a Recorded by added: still a Duplicate, showing the saved award's Recorded by, which an import never changes", async () => {
+    const [row] = await preview([`${CASE_1}Mirelle Dunmore`], [saved(await importedCase1())])
+    assert.deepEqual([row.category, row.cells.recordedBy, recordedByShown(row)], ['duplicate', 'Mirelle Dunmore', ''])
+    const [fresh] = await preview([`${CASE_1}Mirelle Dunmore`])
+    assert.equal(recordedByShown(fresh), 'Mirelle Dunmore', "a new award's is the row's")
+  })
   it('3. Two real copies: both New, -1 and -2', async () => {
     const rows = await preview(['2026-12-09,Mirelle Dunmore,Example Band,900002,Example Keep,Second Boss,Council,,', '2026-12-09,Mirelle Dunmore,Example Band,900002,Example Keep,Second Boss,Roll,,'])
     assert.deepEqual(rows.map((row) => row.category), ['new', 'new'])
@@ -371,7 +377,7 @@ describe('the worked examples (design section 6)', () => {
     const rows = await rowsOf(line)
     assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'app' } }).kept, [2])
     assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'app' } }).edits, [], 'keeping the app\'s version of a sheet row writes nothing')
-    assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'import' } }).edits, [{ rowNo: 2, award: app, changes: { awardNote: 'won the roll-off' }, reason: 'Changed by an import from the spreadsheet' }])
+    assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: 'import' } }).edits, [{ rowNo: 2, award: app, changes: { awardNote: 'won the roll-off' }, reason: 'Changed by an import from the spreadsheet', action: 'edit', outcome: 'change' }])
     assert.deepEqual(planImport(rows, context([app]), { 2: { conflict: { note: 'import' } } }).edits.map((edit) => edit.changes), [{ awardNote: 'won the roll-off' }])
   })
   it('14. Moved in the app, then the sheet uploaded again: Conflict on the character, with no suggestion', async () => {
@@ -594,7 +600,7 @@ describe('saving (design section 7)', () => {
     assert.deepEqual(plan.edits.map((edit) => [edit.rowNo, edit.award.id, edit.changes, edit.reason]), [[10, app10.id, { awardNote: 'won the roll-off' }, IMPORT_REASONS.sheetChange]])
     assert.deepEqual(plan.kept, [11])
     assert.deepEqual(plan.notSaved, [5, 6, 7, 8, 9])
-    assert.deepEqual(plan.counts, { save: 3, change: 1, keep: 1, notSaved: 5 })
+    assert.deepEqual(plan.counts, { save: 3, change: 1, keep: 1, notSaved: 5, writes: 4 })
     assert.equal(plan.summary, 'Save 3 awards, change 1, keep the app\'s for 1; 5 rows will not be saved')
   })
   it('answers every conflict at once, and a single row can still change after', async () => {
@@ -607,7 +613,7 @@ describe('saving (design section 7)', () => {
   it('saves nothing from an unanswered conflict, and counts it as not saved', async () => {
     const app = saved(await importedCase1(), { awardNote: 'old' })
     const plan = planImport(await rowsOf(CASE_1), context([app]))
-    assert.deepEqual(plan.counts, { save: 0, change: 0, keep: 0, notSaved: 1 })
+    assert.deepEqual(plan.counts, { save: 0, change: 0, keep: 0, notSaved: 1, writes: 0 })
     assert.equal(plan.summary, '1 row will not be saved')
   })
   it('words the counts in the singular, and leaves out what is zero', () => {
@@ -615,6 +621,7 @@ describe('saving (design section 7)', () => {
     assert.equal(importSummary({ save: 2, change: 0, keep: 0, notSaved: 0 }), 'Save 2 awards')
     assert.equal(importSummary({ save: 0, change: 2, keep: 1, notSaved: 0 }), 'Change 2, keep the app\'s for 1')
     assert.equal(importSummary({ save: 0, change: 0, keep: 0, notSaved: 0 }), 'Nothing to save')
+    assert.equal(importSummary({ save: 1, change: 0, keep: 0, notSaved: 2 }, 'award'), 'Save 1 award; 2 awards will not be saved', 'an addon string names its awards')
   })
   it('the sample sheet: three New rows, a Skipped row and an Unmatched row', async () => {
     const sheet = readSheet(readFileSync(new URL('../../docs/design/award-import-samples/spreadsheet.csv', import.meta.url), 'utf8'))

@@ -3,10 +3,9 @@ import { CalendarDays, ShieldCheck } from 'lucide-react'
 import { formatRaidTime, raidTimeOf, type RaidRecord } from '../../guildApi'
 import { subscribeRaidSignups, signupLabels, type RaidSignup } from '../../raidSignups'
 import { CharacterRequestsPanel } from '../../shared/characters/CharacterRequestsPanel'
-import { namedTeams, standingAssignments } from '../../shared/game/teams'
+import { namedTeams, standingAssignments, standingTeamOptions } from '../../shared/game/teams'
 import { RaidCoveragePanel } from '../../shared/raid-coverage/RaidCoveragePanel'
 import { RaidCoverageStrip } from '../../shared/raid-coverage/RaidCoverageStrip'
-import { coverageTargets } from '../../shared/raid-coverage/teamSelection'
 import type { TabContext } from '../../shared/tabs/types'
 import { ClassAvatar } from '../../shared/ui/ClassAvatar'
 import { classAccent } from '../../shared/game/classes'
@@ -63,7 +62,7 @@ function LeadershipOverview({ ctx }: { ctx: TabContext }) {
   }, [])
   const raids = upcomingLeadershipRaids(ctx.data.raids, now)
   const raid = raids.find((record) => record.id === selectedId) ?? raids[0]
-  const teams = namedTeams(ctx.data.settings.teamNames)
+  const teams = namedTeams(ctx.data.settings.teamNames, ctx.data.extraTeams)
   const sizes = raid ? [...new Set(raid.zones?.length ? raid.zones.map((zone) => zone.size) : [raid.size])] : []
   const coverageSize = sizes.includes(ctx.shell.raidView) ? ctx.shell.raidView : sizes[0]
   if (ctx.data.dataError || ctx.data.readinessError) return <p role="alert">Leadership data could not be loaded: {ctx.data.dataError || ctx.data.readinessError} Reload to retry; counts are unavailable.</p>
@@ -84,8 +83,8 @@ function LeadershipOverview({ ctx }: { ctx: TabContext }) {
       <p>Current assigned teams only, not sign-up-adjusted coverage, attendance or a starting snapshot. Game data is provisional; unknown effects are not confirmed coverage.</p>
       {!raid && <p>Select an upcoming raid to see its team sizes.</p>}
       {coverageSize !== undefined && [coverageSize].map((size) => <section key={size} aria-label={`${size}-player team coverage`}>
-        {coverageTargets(size, teams, ctx.data.settings.groupNames).map((target) => <div key={target.key}><h4>{target.name}</h4><RaidCoverageStrip parts={target.parts} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} /></div>)}
-        <RaidCoveragePanel view={size} teams={teams} groupNames={ctx.data.settings.groupNames} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} />
+        {standingTeamOptions(size, ctx.data.settings.teamNames, ctx.data.settings.groupNames, ctx.data.extraTeams).map((target) => <div key={target.key}><h4>{target.name}</h4><RaidCoverageStrip parts={[target.key]} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} /></div>)}
+        <RaidCoveragePanel view={size} teams={teams} groupNames={ctx.data.settings.groupNames} targets={standingTeamOptions(size, ctx.data.settings.teamNames, ctx.data.settings.groupNames, ctx.data.extraTeams).map((team) => ({ ...team, parts: [team.key] }))} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} />
         <button className="button button-secondary" onClick={() => { ctx.shell.setRaidView(size); ctx.navigate('teams') }}>Open {size}-player coverage details</button>
       </section>)}
     </section>

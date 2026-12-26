@@ -40,6 +40,25 @@ describe('reading the guild settings', () => {
   }
 })
 
+describe('extra raid team definitions', () => {
+  const document = { teams: [{ key: `custom-10-${'a'.repeat(32)}`, size: 10, name: 'Fifth', color: '#123456' }] }
+  for (const who of ANY_ROLE) {
+    test(`a ${LABEL[who]} can read extra teams but cannot write them directly`, async () => {
+      await asAdmin((db) => setDoc(guildDoc(db, 'settings/extraTeams'), document))
+      await expectAllowed(getDoc(guildDoc(dbFor(who), 'settings/extraTeams')))
+      await expectDenied(save(who, document, 'extraTeams'))
+      await expectDenied(deleteDoc(guildDoc(dbFor(who), 'settings/extraTeams')))
+    })
+  }
+  for (const who of ['anonymous', 'stranger', 'otherGuildLeader'] as const) {
+    test(`a ${LABEL[who]} cannot read or write extra teams`, async () => {
+      await asAdmin((db) => setDoc(guildDoc(db, 'settings/extraTeams'), document))
+      await expectDenied(getDoc(guildDoc(dbFor(who), 'settings/extraTeams')))
+      await expectDenied(save(who, document, 'extraTeams'))
+    })
+  }
+})
+
 describe('writing the guild settings', () => {
   for (const who of writers) {
     test(`a ${LABEL[who]} can save valid settings, creating and then updating`, async () => {

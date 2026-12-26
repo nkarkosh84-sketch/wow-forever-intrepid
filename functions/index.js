@@ -10,6 +10,7 @@ import { runRaidStartSnapshotSweep, sweepRunAt } from './raidStartSnapshot.js'
 import { changeStandingTeam } from './standingTeams.js'
 import { deleteRosterCharacter as deleteCharacter } from './rosterDeletion.js'
 import { recoverDeletionFreeze } from './rosterDeletionFreeze.js'
+import { createExtraTeam, editExtraTeam } from './teamDefinitions.js'
 
 initializeApp()
 const db = getFirestore()
@@ -17,6 +18,8 @@ const options = { region: 'us-central1', maxInstances: 5 }
 
 export const createScheduledRaid = onCall(options, (request) => createRaid(db, request))
 export const changeStandingTeamAssignment = onCall(options, (request) => changeStandingTeam(db, request))
+export const addRaidTeam = onCall(options, (request) => createExtraTeam(db, request))
+export const editRaidTeam = onCall(options, (request) => editExtraTeam(db, request))
 export const initializeScheduledRoster = onCall(options, (request) => initializePlanning(db, request))
 export const changeScheduledPlacement = onCall(options, (request) => changePlacement(db, request))
 export const submitCharacterRequest = onCall(options, (request) => submitCharacterChange(db, request))
@@ -83,6 +86,10 @@ export const synchronizeRaidInvitationsFromStanding20 = onDocumentWritten({
 
 export const synchronizeRaidInvitationsFromStanding40 = onDocumentWritten({
   ...options, document: 'guilds/{guildId}/teamAssignments40/{characterId}', retry: true,
+}, (event) => synchronizePlanningGuild(db, event.params.guildId))
+
+export const synchronizeRaidTeams = onDocumentWritten({
+  ...options, document: 'guilds/{guildId}/settings/extraTeams', retry: true,
 }, (event) => synchronizePlanningGuild(db, event.params.guildId))
 
 export const reconcileOpenRaidInvitations = onSchedule({

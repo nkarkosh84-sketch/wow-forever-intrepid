@@ -1,12 +1,13 @@
 import { Award, CalendarDays, CalendarOff, CircleHelp, CornerDownRight, Gem, MessageSquare, Pencil, Plus, Shield, Swords, Trash2, Users } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { deleteAfkEntry, formatRaidTime, isRaidCancelled, raidTimeOf, type TenManTeam } from '../../guildApi'
+import { deleteAfkEntry, formatRaidTime, isRaidCancelled, raidTimeOf } from '../../guildApi'
 import { priorityLookup } from '../../shared/game/completion'
 import { encounterLabel } from '../../shared/game/encounter'
 import { currentPhaseNo } from '../../shared/game/phases'
 import { localDateKey } from '../../shared/lib/dates'
 import type { TabContext } from '../../shared/tabs/types'
 import { classAccent } from '../../shared/game/classes'
+import { standingTeamOptions } from '../../shared/game/teams'
 import { ClassAvatar } from '../../shared/ui/ClassAvatar'
 import { RolePill } from '../../shared/ui/RolePill'
 import { HelpPopover } from '../../shared/ui/HelpPopover'
@@ -61,12 +62,8 @@ export function DashboardTab({ ctx }: { ctx: TabContext }) {
   const prios = myPriorities(inPhase(allPriorities, priosPhase.no), characters, awards, priorityLookup([...allPriorities, ...hiddenPriorities]))
   const loot = myAwards(inPhase(awards, lootPhase.no), characters)
   const absences = myAbsences(afkEntries, ctx.identity.uid, today)
-  const teamName = (team: TenManTeam) => settings.teamNames[team]
-  const groupLabel = (characterId: string) => {
-    const twenty = assignments20[characterId]
-    const forty = assignments40[characterId]
-    return `20: ${twenty ? settings.groupNames[twenty] : 'Unassigned'} · 40: ${forty ? settings.groupNames[forty] : 'Unassigned'}`
-  }
+  const options = ([10, 20, 40] as const).flatMap((size) => standingTeamOptions(size, settings.teamNames, settings.groupNames, ctx.data.extraTeams))
+  const name = (key: string | undefined) => key ? options.find((team) => team.key === key)?.name ?? 'Unknown team' : 'Unassigned'
 
   async function removeAbsence(entryId: string) {
     const { setBusy, setMutationError, setNotice } = ctx.feedback
@@ -98,10 +95,13 @@ export function DashboardTab({ ctx }: { ctx: TabContext }) {
 
     <Panel icon={<Users size={15} />} title="My raid team">
       <ul className="dash-list">{characters.map((character) => {
-        const team = assignments[character.id]
-        return <li key={character.id} className={classAccent(character.className)}>
-          <span><strong>{character.name}</strong><small>10: {team ? teamName(team) : 'Unassigned'}</small></span>
-          <span className="dash-tag">{groupLabel(character.id)}</span>
+        return <li key={character.id} className={`${classAccent(character.className)} dash-team-row`}>
+          <span><strong>{character.name}</strong></span>
+          <span className="dash-team-tags">
+            <span className="dash-tag">10: {name(assignments[character.id])}</span>
+            <span className="dash-tag">20: {name(assignments20[character.id])}</span>
+            <span className="dash-tag">40: {name(assignments40[character.id])}</span>
+          </span>
         </li>
       })}</ul>
     </Panel>

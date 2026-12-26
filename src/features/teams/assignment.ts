@@ -1,5 +1,5 @@
 import type { PlayerRecord } from '../../shared/game/players.ts'
-import { conflictingAssignedCharacter, standingTeamSize, type StandingTeamOption } from '../../shared/game/teams.ts'
+import { conflictingAssignedCharacter, type StandingTeamOption } from '../../shared/game/teams.ts'
 import type { StandingTeam } from '../../guildApi.ts'
 
 export type TeamAssignmentConflict = { characterName: string; conflictingCharacterName: string; teamName: string }
@@ -25,10 +25,6 @@ export async function assignTeamMember({ playerId, team, roster, assignments, te
   const conflict = conflictingAssignedCharacter(playerId, team, roster, assignments)
   if (conflict) {
     onConflict({ characterName: character.name, conflictingCharacterName: conflict.name, teamName })
-    return
-  }
-  if (roster.filter((player) => assignments[player.id] === team).length >= standingTeamSize(team)) {
-    setMutationError(`${teamName} is full. Remove or move someone first.`)
     return
   }
   try {

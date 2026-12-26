@@ -3,8 +3,9 @@ import { samePlayer } from '../game/teams.ts'
 import type { RaidSignup } from '../../raidSignups.ts'
 import type { StandingTeam } from '../../guildApi.ts'
 import { isTeamEligible, type CharacterReadiness } from '../members/readiness.ts'
+import { isTeamKey } from '../game/extraTeams.ts'
 
-export type ScheduledTeam = { key: StandingTeam; name: string; characterIds: string[] }
+export type ScheduledTeam = { key: StandingTeam; name: string; color?: string; characterIds: string[]; overflowCharacterIds?: string[]; excludedCharacterIds?: string[] }
 export type ScheduledLineup = { size: 10 | 20 | 40; teams: ScheduledTeam[]; bench: string[] }
 export type RaidInvitation = { uid: string; mainId: string }
 export type ScheduledRoster = { schemaVersion: 1; revision: number; invitations: RaidInvitation[]; lineups: ScheduledLineup[] }
@@ -28,19 +29,30 @@ export function readScheduledRoster(value: unknown): ScheduledRoster | null {
   const lineups: ScheduledLineup[] = []
   for (const entry of value.lineups) {
     if (!object(entry) || !isSize(entry.size) || !Array.isArray(entry.teams) || !identifiers(entry.bench) || lineups.some((lineup) => lineup.size === entry.size)) return null
+    const bench = entry.bench
     const keys: readonly StandingTeam[] = keysBySize[entry.size]
-    if (entry.teams.length !== keys.length) return null
+    if (entry.teams.length < keys.length || entry.teams.length > 10) return null
     const teams: ScheduledTeam[] = []
     for (const team of entry.teams) {
       if (!object(team)) return null
-      const key = keys.find((key) => key === team.key)
-      if (!key || teams.some((existing) => existing.key === team.key)
-        || typeof team.name !== 'string' || !team.name.trim() || !identifiers(team.characterIds)) return null
-      teams.push({ key, name: team.name, characterIds: team.characterIds })
+      if (!isTeamKey(team.key, entry.size) || teams.some((existing) => existing.key === team.key)
+        || typeof team.name !== 'string' || !team.name.trim() || !identifiers(team.characterIds)
+        || (team.overflowCharacterIds !== undefined && !identifiers(team.overflowCharacterIds))
+        || (team.excludedCharacterIds !== undefined && !identifiers(team.excludedCharacterIds))
+        || (team.color !== undefined && (typeof team.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(team.color)))) return null
+      teams.push({ key: team.key, name: team.name, characterIds: team.characterIds, ...(team.overflowCharacterIds !== undefined ? { overflowCharacterIds: team.overflowCharacterIds } : {}), ...(team.excludedCharacterIds !== undefined ? { excludedCharacterIds: team.excludedCharacterIds } : {}), ...(typeof team.color === 'string' ? { color: team.color } : {}) })
     }
-    const placed = [...teams.flatMap((team) => team.characterIds), ...entry.bench]
-    if (new Set(placed).size !== placed.length) return null
-    lineups.push({ size: entry.size, teams, bench: entry.bench })
+    if (keys.some((key) => !teams.some((team) => team.key === key))) return null
+    const activeAndBench = [...teams.flatMap((team) => team.characterIds), ...bench]
+    if (new Set(activeAndBench).size !== activeAndBench.length) return null
+    const normalizedTeams = teams.map((team) => {
+      const active = new Set(team.characterIds)
+      const overflowCharacterIds = team.overflowCharacterIds?.filter((characterId) =>
+        !active.has(characterId) && !bench.includes(characterId) && !teams.some((other) => other.characterIds.includes(characterId)))
+      const excludedCharacterIds = team.excludedCharacterIds?.filter((characterId) => !active.has(characterId) && !bench.includes(characterId))
+      return { ...team, ...(overflowCharacterIds ? { overflowCharacterIds: [...new Set(overflowCharacterIds)] } : {}), ...(excludedCharacterIds ? { excludedCharacterIds: [...new Set(excludedCharacterIds)] } : {}) }
+    })
+    lineups.push({ size: entry.size, teams: normalizedTeams, bench })
   }
   return { schemaVersion: 1, revision: value.revision, invitations, lineups }
 }
@@ -63,9 +75,23 @@ export function scheduledCandidates(roster: PlayerRecord[], readiness: Readiness
 }
 
 export function scheduledRosterGroups(lineup: ScheduledLineup, invitations: RaidInvitation[], roster: PlayerRecord[], responses: RaidSignup[]) {
-  const placed = [...lineup.teams.flatMap((team) => team.characterIds), ...lineup.bench]
+  const placed = [...lineup.teams.flatMap((team) => [...team.characterIds, ...(team.overflowCharacterIds ?? [])]), ...lineup.bench]
+  const extraTeamIds = new Map<string, string[]>()
+  for (const invitation of invitations) {
+    const selected = responses.find((response) => response.id === invitation.uid)?.characterId
+    if (!selected || !characterAccount(selected, roster)?.uid || placed.includes(selected)) continue
+    const selectedTeam = lineup.teams.find((team) => [...team.characterIds, ...(team.overflowCharacterIds ?? [])].includes(selected))
+    if (selectedTeam) continue
+    const main = roster.find((character) => !character.mainId && character.linkedUid === invitation.uid)
+    if (!main) continue
+    const mainTeam = lineup.teams.find((team) => [...team.characterIds, ...(team.overflowCharacterIds ?? [])].includes(main.id))
+    if (!mainTeam) continue
+    extraTeamIds.set(mainTeam.key, [...(extraTeamIds.get(mainTeam.key) ?? []), selected])
+  }
   const unassigned = invitations.filter((invitation) => !placed.some((characterId) =>
-    characterAccount(characterId, roster)?.uid === invitation.uid || characterId === invitation.mainId))
+    characterAccount(characterId, roster)?.uid === invitation.uid || characterId === invitation.mainId)
+    && ![...extraTeamIds.values()].flat().some((characterId) =>
+      characterAccount(characterId, roster)?.uid === invitation.uid))
     .map((invitation) => {
       const selected = responses.find((response) => response.id === invitation.uid)?.characterId
       const main = roster.find((character) => !character.mainId && character.linkedUid === invitation.uid)
@@ -74,7 +100,7 @@ export function scheduledRosterGroups(lineup: ScheduledLineup, invitations: Raid
   const sorted = (ids: string[]) => [...ids].sort((a, b) =>
     (roster.find((character) => character.id === a)?.name ?? a).localeCompare(roster.find((character) => character.id === b)?.name ?? b))
   return [
-    ...lineup.teams.map((team) => ({ ...team, characterIds: sorted(team.characterIds) })),
+    ...lineup.teams.map((team) => ({ ...team, characterIds: sorted([...team.characterIds, ...(team.overflowCharacterIds ?? []), ...(extraTeamIds.get(team.key) ?? [])]) })),
     { key: 'bench', name: 'Assigned bench', characterIds: sorted(lineup.bench) },
     { key: 'unassigned', name: 'Unassigned invitees', characterIds: sorted(unassigned) },
   ]

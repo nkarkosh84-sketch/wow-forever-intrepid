@@ -73,14 +73,15 @@ export function releaseSection(changelog: string, heading: string): string {
   return body
 }
 
-function paginate(prefix: string, title: string, blocks: string[]): Post[] {
+function paginate(prefix: string, title: string, blocks: string[], intro = ''): Post[] {
   const posts: Post[] = []
-  let content = `**${title}**`
+  const heading = (continued: boolean) => `**${title}${continued ? ' (continued)' : ''}**${intro ? `\n${intro}` : ''}`
+  let content = heading(false)
   for (const block of blocks) {
     if (content.length + block.length + 2 > 2000) {
-      if (content === `**${title}**`) throw new ContentError('A content block exceeds Discord limits; shorten or split it in the source file.')
+      if (content === heading(posts.length > 0)) throw new ContentError('A content block exceeds Discord limits; shorten or split it in the source file.')
       posts.push({ key: `${prefix}-${posts.length + 1}`, content })
-      content = `**${title} (continued)**`
+      content = heading(true)
     }
     content += `\n\n${block}`
     if (content.length > 2000) throw new ContentError('A content block exceeds Discord limits; shorten or split it in the source file.')
@@ -94,7 +95,8 @@ export function renderBacklog(items: BacklogItem[]): Post[] {
   const groups = [...new Set(active.map((item) => item.id.split('-')[0]))].sort()
   return groups.length ? groups.flatMap((group) => paginate(`backlog-${group.toLowerCase()}`, `Intrepid backlog - ${group}`,
     active.filter((item) => item.id.startsWith(`${group}-`)).map((item) =>
-      `**${item.id}: ${item.title}**\n${item.status} | ${item.priority} | ${item.target ?? 'Unscheduled'} (${item.commitment})${item.dependsOn.length ? `\nNeeds: ${item.dependsOn.join(', ')}` : ''}${item.notes ? `\n${item.notes}` : ''}`)))
+      `**${item.id}: ${item.title}**\n${item.status} | ${item.priority} | ${item.target ?? 'Unscheduled'} (${item.commitment})${item.dependsOn.length ? `\nNeeds: ${item.dependsOn.join(', ')}` : ''}`),
+    '[Full backlog](https://github.com/nkarkosh84-sketch/wow-forever-intrepid/blob/main/docs/backlog.json)'))
     : [{ key: 'backlog-empty-1', content: '**Intrepid backlog**\n\nNo active backlog items.' }]
 }
 

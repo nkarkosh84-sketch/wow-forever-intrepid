@@ -11,7 +11,7 @@ export function TeamsTab({ ctx }: { ctx: TabContext }) {
   const { roster, readiness } = ctx.data
   const assignments = standingAssignments(ctx.data, ctx.shell.raidView)
   const { setMutationError } = ctx.feedback
-  const teams = standingTeamOptions(ctx.shell.raidView, ctx.data.settings.teamNames, ctx.data.settings.groupNames)
+  const teams = standingTeamOptions(ctx.shell.raidView, ctx.data.settings.teamNames, ctx.data.settings.groupNames, ctx.data.extraTeams)
   const size = ctx.shell.raidView
   const persist = (playerId: string, team: StandingTeam | null) => setTeamAssignment(playerId, team, size)
   const eligibleIds = new Set(readiness.filter(isTeamEligible).map((entry) => entry.id))
@@ -38,5 +38,5 @@ export function TeamsTab({ ctx }: { ctx: TabContext }) {
   if (ctx.data.readinessError) return <p role="alert">Could not load the available roster: {ctx.data.readinessError}</p>
   if (ctx.data.dataError) return <p role="alert">Could not load standing teams: {ctx.data.dataError}</p>
   if (!ctx.data.readinessLoaded || !ctx.data.raidPlanningLoaded) return <p role="status">Loading standing teams and raid readiness...</p>
-  return <RaidTeamsView key={size} teams={namedTeams(ctx.data.settings.teamNames)} groupNames={ctx.data.settings.groupNames} players={roster} eligibleIds={eligibleIds} readyIds={readyIds} assignments={assignments} view={size} canEdit={ctx.identity.canEditRaidData} onAssign={assignMember} onRemove={removeMemberFromTeams} />
+  return <RaidTeamsView key={size} teams={namedTeams(ctx.data.settings.teamNames, ctx.data.extraTeams)} currentTeams={teams} groupNames={ctx.data.settings.groupNames} players={roster} eligibleIds={eligibleIds} readyIds={readyIds} assignments={assignments} view={size} canEdit={ctx.identity.canEditRaidData} onAssign={assignMember} onRemove={removeMemberFromTeams} />
 }

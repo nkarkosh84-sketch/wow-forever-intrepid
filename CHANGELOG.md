@@ -7,6 +7,35 @@ These entries reconcile changes present in verified production releases. They do
 ## Unreleased
 
 - **Loot priorities:** when an item goes to someone who is not on its list, or a second copy goes to someone listed once, the list now says so underneath, for example *Also received outside the list: Jorren Ashvale (Roll, Nov 28)*.
+- **Raid History:** leaders can review provisional participation from starting lineups, with separate bench and unplaced counts, per-character raid details, days since the last captured bench, and missing snapshots marked unknown. Earlier raids can be included with a warning. (RAID-005)
+
+
+## 2026-12-22 - 83215e3
+
+Refresh open tabs to load the update.
+
+- **Scheduled Raids:** pending overflow members now have a clear **Confirm** control. Active lineup count, pending decisions and over-raid-size warnings are shown inline; the warning appears only when needed. Confirmed members display a green check, Accept responses read **Accepted**, and overflow can be moved to bench or unassigned without changing standing assignments. (UX-014, RAID-023)
+- **Scheduled Raids:** unassigning a standing-overflow member remains in effect after standing-team reconciliation. Members awaiting lineup decisions remain visible under their team and do not duplicate into Available Roster. (RAID-023)
+- **Import awards:** leaders can paste the addon’s awards string into the existing import flow. The preview shows the addon loot master as Recorded by and handles newer, stale, changed and removed awards before saving. (LOOT-005)
+
+Verified production deployment of PR #238, #251 and #253 in commit 83215e3. Build and lint passed; 1,928 unit tests and 2,785 rules/server tests passed, with all PR CI checks green. Firestore indexes were deployed and verified READY, including the `raids.startsAt` collection-group index. Cloud Functions were unchanged; Firestore rules deployed; Storage rules were already current. Hosting returned HTTP 200 and the published assets contain the new labels and warning colors. Local UI review used invented emulator data only; no production lineup or award data was changed. The in-game addon export and RCLootCouncil-style CSV remain open under LOOT-005. Discord publication was not performed.
+
+## 2026-12-13 - e679b52
+
+Refresh open tabs to load the update.
+
+- Standing raid teams can hold more than 10, 20 or 40 characters. Overflow membership remains visible with the standing team; leaders decide which characters occupy the raid-specific active lineup and bench. Scheduled rosters, invitations and moved active placements keep the existing absence and sign-up protections. (RAID-023)
+- **My dashboard:** each character's 10-, 20- and 40-player raid teams appear in separate matching badges. (UX-013)
+
+Verified production deployment of PR #244 and the cumulative code present in #242. Cloud Functions and Hosting were deployed successfully; Firestore rules, Storage rules and indexes were unchanged. Build and lint passed, with 1,739 unit tests and 2,771 isolated emulator rules/server tests passing. Initial production overflow testing passed. Final production monitoring and release verification remain in progress. Discord publication was not performed.
+
+## 2026-12-03 - 1f7ece7
+
+Refresh all open tabs before creating a team.
+
+- Guild Leaders can add named, colored 10-, 20-, and 40-player raid teams in Settings, up to 10 teams per size. The creation form shows the selected color; created teams appear by size under Raid team names and use the shared Save settings and Reset buttons. New teams are added to upcoming scheduled rosters without changing existing placements. Teams cannot be deleted. (RAID-022)
+
+Verified production deployment of #239 with maintainer approval; #240 records the release. Functions were deployed and all 26 were ACTIVE before Hosting; both Hosting domains matched the built HTML/JS/CSS. Required Firestore indexes were READY. Rules, indexes and Storage rules were unchanged and not redeployed. The new create/edit callables denied anonymous requests, the production sign-in page loaded, and the post-deployment scheduled reconciliation completed with HTTP 200 at 23:50 UTC. Build and lint passed, as did 1,737 unit and 2,768 isolated emulator rules/server tests. Local emulator UI checks covered creation for all sizes, standing/scheduled placement, scheduled name preservation, Member/VIEW AS read-only behavior, color selection and common Settings save/reset/failure retry. Authenticated production creation, assignment and start capture with an added team were not exercised; no test teams were created in production. Refresh old clients before adding teams; old code cannot read expanded lineups and is not a safe rollback after creation. Discord publication was not performed.
 
 ## 2026-12-01 - b3c51e6
 

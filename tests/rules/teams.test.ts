@@ -25,6 +25,7 @@ describe('assigning a character to a team', () => {
 
   const refused: [string, Record<string, unknown>][] = [
     ['a color that is not one of the four', { team: 'green' }],
+    ['a custom team written directly instead of through the callable', { team: `custom-10-${'a'.repeat(32)}` }],
     ['a team that is not a string', { team: 1 }],
     ['no team', {}],
     ['an extra field', { team: 'blue', note: 'tank' }],

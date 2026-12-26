@@ -43,7 +43,7 @@ export function RosterTable({ teams, players, allPlayers, hideAlts, keepAltsToge
         {!showComments && <><td><span className={`class-name class-color-${classColorKey(player.className)}`}>{player.className}</span></td>
         <td><span className={`specialization-name class-color-${classColorKey(player.className)}`}>{player.specialization || 'Not set'}</span></td>
         <td><RolePill role={player.role} /></td>
-        <td className="team-dot-cell">{assignedTeam ? <span className={`team-dot-indicator team-dot-${assignedTeam.key}`} role="img" aria-label={`${assignedTeam.name} team`} title={`${assignedTeam.name} team`} /> : !mainNames.has(player.id) && <span className="unassigned-label">Unassigned</span>}</td>
+        <td className="team-dot-cell">{assignedTeam ? <span className={`team-dot-indicator team-dot-${assignedTeam.key}`} style={assignedTeam.color ? { backgroundColor: assignedTeam.color } : undefined} role="img" aria-label={`${assignedTeam.name} team`} title={`${assignedTeam.name} team`} /> : !mainNames.has(player.id) && <span className="unassigned-label">Unassigned</span>}</td>
         <td>{!owner ? 'Not set' : raiderTypes.loading ? 'Loading...' : raiderTypes.error ? 'Unavailable' : raiderTypeLabel(typesByUid.get(owner))}</td>
         <td><span className={owner ? 'linked-account-status linked' : 'linked-account-status'}>{owner ? 'Linked' : 'No account'}</span></td>
         {readinessControl && <td>{readinessControl(player)}</td>}

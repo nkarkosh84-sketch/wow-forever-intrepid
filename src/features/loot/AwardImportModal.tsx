@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { ArrowLeft, Check, FileUp, Upload } from 'lucide-react'
-import { correctAward, getAuditEntries, importAward } from '../../guildApi'
+import { correctAward, getAuditEntries, importAward, removeAward } from '../../guildApi'
 import { encounterLabel } from '../../shared/game/encounter'
 import { easternDateOf, phaseName } from '../../shared/game/phases'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
-import { answerAllConflicts, appChangeText, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
+import { answerAllConflicts, appChangeText, CHANGED_IN_ADDON, CONFLICT_LABELS, copyControl, copyNoOf, fullNameOf, identifyAddonRows, identifyRows, lastChangeIds, lastChangesOf, newCopyChoice, planImport, previewImport, recordedByShown, saveLabel, SUGGEST_IMPORT, type ConflictAnswer, type ConflictField, type IdentifiedRow, type ImportCategory, type ImportChoices, type ImportContext, type ImportPlan, type ImportUnit, type LastChange, type PreviewRow, type RowChoice } from './awardImport'
 import { RESULT_LABELS, resultCounts, saveImport, type RowResult } from './awardImportSave'
+import { pasteKind, readAwardsPaste } from './awardsString'
 import { DECISIONS, encounterOf } from './manualAward'
 import { decodeSheetFile, readSheet, SHEET_COLUMNS } from './sheetReader'
 import '../../shared/ui/spacing.css'
 import './AwardImport.css'
 
-const CATEGORY_LABELS: Record<ImportCategory, string> = { new: 'New', duplicate: 'Duplicate', 'possible-duplicate': 'Possible duplicate', unmatched: 'Unmatched', skipped: 'Skipped', error: 'Error', conflict: 'Conflict' }
+const CATEGORY_LABELS: Record<ImportCategory, string> = { new: 'New', duplicate: 'Duplicate', 'possible-duplicate': 'Possible duplicate', unmatched: 'Unmatched', skipped: 'Skipped', error: 'Error', conflict: 'Conflict', stale: 'Stale' }
 // The counts above the list: "3 new, 1 conflict, 2 possible duplicates".
-const CATEGORY_COUNTS: Record<ImportCategory, [string, string]> = { new: ['new', 'new'], duplicate: ['duplicate', 'duplicates'], 'possible-duplicate': ['possible duplicate', 'possible duplicates'], unmatched: ['unmatched', 'unmatched'], skipped: ['skipped', 'skipped'], error: ['error', 'errors'], conflict: ['conflict', 'conflicts'] }
-const CATEGORY_ORDER: ImportCategory[] = ['new', 'conflict', 'possible-duplicate', 'unmatched', 'duplicate', 'skipped', 'error']
+const CATEGORY_COUNTS: Record<ImportCategory, [string, string]> = { new: ['new', 'new'], duplicate: ['duplicate', 'duplicates'], 'possible-duplicate': ['possible duplicate', 'possible duplicates'], unmatched: ['unmatched', 'unmatched'], skipped: ['skipped', 'skipped'], error: ['error', 'errors'], conflict: ['conflict', 'conflicts'], stale: ['stale', 'stale'] }
+const CATEGORY_ORDER: ImportCategory[] = ['new', 'conflict', 'possible-duplicate', 'unmatched', 'duplicate', 'stale', 'skipped', 'error']
 // A file this large is not one night's sheet; reading it would only freeze the page.
 const FILE_MAX = 1_000_000
 
@@ -24,30 +25,27 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const shown = (value: string) => (value === '' ? '(empty)' : value)
 const ordinal = (n: number) => (n === 2 ? 'second copy' : n === 3 ? 'third copy' : `copy ${n}`)
 
-function saveLabel(counts: ImportPlan['counts']): string {
-  if (counts.save && counts.change) return `Save ${plural(counts.save, 'award', 'awards')}, change ${counts.change}`
-  if (counts.save) return `Save ${plural(counts.save, 'award', 'awards')}`
-  if (counts.change) return `Change ${plural(counts.change, 'award', 'awards')}`
-  return 'Save'
-}
-
 type Stage = 'input' | 'preview' | 'confirm' | 'saving' | 'done'
 
 const uploadDay = () => easternDateOf(Date.now())
 
-// Import awards (LOOT-005, docs/design/award-import.md): a night's awards from the guild's loot spreadsheet, pasted or picked as a .csv file. The
-// browser reads the text itself; nothing is uploaded and the text is never stored. The preview shows every row with its category (sections 6 and 7)
-// and nothing is written before the leader confirms the counts. Then each row is saved on its own: a new award with its Log entry in one batch
-// (importAward), or an answered conflict as the audited edit Fix receipt writes (correctAward). The rules decide; a refused row never stops the
-// others. The button that opens this is for Guild and Raid Leaders, and never shows in the VIEW AS preview.
+// Import awards (LOOT-005, docs/design/award-import.md): a night's awards from the guild's loot spreadsheet, pasted or picked as a .csv file, or
+// the addon's awards string, pasted into the same box (told apart by the string's envelope prefix, awardsString.ts). The browser reads the text
+// itself; nothing is uploaded and the text is never stored. A string that doesn't read shows the spec's message and imports nothing. The preview shows
+// every row with its category (sections 6 and 7) and nothing is written before the leader confirms the counts. Then each row is saved on its own: a
+// new award with its Log entry in one batch (importAward), or an answered conflict as the audited edit Fix receipt writes (correctAward, or
+// removeAward for a removal in the addon). The rules decide; a refused row never stops the others. The button that opens this is for Guild and Raid
+// Leaders, and never shows in the VIEW AS preview.
 export function AwardImportModal({ close, live }: { close: () => void; live: TabContext }) {
   const { busy, setBusy, setMutationError, setNotice } = live.feedback
-  const { roster, awards, settings } = live.data
+  const { roster, awards, settings, raids } = live.data
   // The upload day, Eastern, as raids are dated: a raid date after it is refused. Read once, when the dialog opens.
   const [today] = useState(uploadDay)
   const [stage, setStage] = useState<Stage>('input')
   const [text, setText] = useState('')
   const [source, setSource] = useState('the paste')
+  // A spreadsheet's rows, or an addon string's awards: what the preview counts and calls each line.
+  const [unit, setUnit] = useState<ImportUnit>('row')
   const [problems, setProblems] = useState<string[]>([])
   const [reading, setReading] = useState(false)
   const [rows, setRows] = useState<IdentifiedRow[]>([])
@@ -70,15 +68,35 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
     return () => { current = false }
   }, [wanted, previewing])
 
-  const context = useMemo((): ImportContext => ({ roster, awards, settings, today, lastChanges }), [roster, awards, settings, today, lastChanges])
+  const context = useMemo((): ImportContext => ({ roster, awards, settings, today, lastChanges, raids }), [roster, awards, settings, today, lastChanges, raids])
   const preview = useMemo(() => previewImport(rows, context, choices), [rows, context, choices])
   const plan = useMemo(() => planImport(rows, context, choices), [rows, context, choices])
   const people = useMemo(() => [...roster].sort((a, b) => fullNameOf(a).localeCompare(fullNameOf(b)) || a.className.localeCompare(b.className)), [roster])
   const conflicts = preview.filter((row) => row.category === 'conflict').length
   const tally = CATEGORY_ORDER.map((category) => ({ category, count: preview.filter((row) => row.category === category).length })).filter((entry) => entry.count > 0)
-  const writes = plan.counts.save + plan.counts.change
+  const writes = plan.counts.writes
+
+  // An addon string: every award of every string in the paste. A paste that doesn't read shows the spec's message and nothing else.
+  function readString(input: string) {
+    let paste: ReturnType<typeof readAwardsPaste>
+    try {
+      paste = readAwardsPaste(input)
+    } catch {
+      setProblems(['This browser could not read the string. Try another browser.'])
+      return
+    }
+    if (!paste.ok) { setProblems([paste.message]); return }
+    if (paste.awards.length === 0) { setProblems([paste.strings === 1 ? 'This string has no awards.' : 'These strings have no awards.']); return }
+    setRows(identifyAddonRows(paste.awards))
+    setChoices({})
+    setProblems([])
+    setSource(paste.strings === 1 ? 'the addon string' : `${paste.strings} addon strings`)
+    setUnit('award')
+    setStage('preview')
+  }
 
   async function read(input: string, label: string) {
+    if (pasteKind(input) === 'string') { readString(input); return }
     const sheet = readSheet(input)
     if (sheet.problems.length) { setProblems(sheet.problems); return }
     setReading(true)
@@ -87,6 +105,7 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
       setChoices({})
       setProblems([])
       setSource(label)
+      setUnit('row')
       setStage('preview')
     } catch {
       setProblems(['This browser could not read the rows. Try another browser.'])
@@ -125,11 +144,12 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
     const who = { uid: live.identity.uid, displayName: live.identity.displayName }
     setBusy(true)
     setStage('saving')
-    setProgress({ done: 0, total: frozen.plan.imports.length + frozen.plan.edits.length })
+    setProgress({ done: 0, total: frozen.plan.counts.writes })
     try {
       const done = await saveImport(frozen.plan, frozen.preview, {
         importAward: (award) => importAward(award, who),
         correctAward: (award, changes, reason) => correctAward(award, changes, who, reason),
+        removeAward: (award, changes, reason) => removeAward(award, reason, who, changes),
       }, (count, total) => setProgress({ done: count, total }))
       setResults(done)
       setMutationError('')
@@ -163,22 +183,28 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
   function facts(row: PreviewRow) {
     const award = row.award
     const place = encounterLabel(award ? award.encounter : encounterOf(row.cells.dungeon, row.cells.boss))
+    const recordedBy = recordedByShown(row)
     return [
       award?.awardedAt ?? row.cells.raidDate,
       award ? decisionLabel(award.decision) : row.cells.decidedBy,
       award ? phaseName(settings, award.phaseNo) : '',
       place,
       row.cells.note ? `Note: ${row.cells.note}` : '',
-      row.cells.recordedBy ? `Recorded by ${row.cells.recordedBy}` : '',
+      recordedBy ? `Recorded by ${recordedBy}` : '',
+      row.addon?.priority ? `Priority in the addon: ${row.addon.priority}` : '',
+      row.addon?.removed ? 'Removed in the addon' : '',
     ].filter(Boolean).join(' · ')
   }
 
   function reason(row: PreviewRow): string {
     if (row.category === 'error') return row.problems.join(' ')
-    if (row.category === 'new' && !row.reason && copyNoOf(row.sourceId) > 1) return ordinal(copyNoOf(row.sourceId))
+    if (row.category === 'new' && !row.addon && !row.reason && copyNoOf(row.sourceId) > 1) return ordinal(copyNoOf(row.sourceId))
     const changed = row.category === 'duplicate' || row.category === 'conflict' ? appChangeText(row) : ''
-    return changed ? `${row.reason}; ${changed}` : row.reason
+    return [row.reason, changed, row.category === 'conflict' && row.changedInAddon ? CHANGED_IN_ADDON : ''].filter(Boolean).join('; ')
   }
+
+  // A spreadsheet row by its place in the sheet, an addon award by its place in the paste.
+  const rowLabel = (row: { rowNo: number }) => `${unit === 'award' ? 'Award' : 'Row'} ${row.rowNo}`
 
   function actions(row: PreviewRow) {
     const pickable = row.unmatched !== undefined && row.character?.how !== 'remembered' && !row.newCopy
@@ -188,7 +214,7 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
         <option value="">Pick a character</option>
         {people.map((player) => <option key={player.id} value={player.id}>{fullNameOf(player)} ({player.className})</option>)}
       </select></label>}
-      {copy === 'look-alike' && <div className="segmented-control import-choice" role="group" aria-label={`Row ${row.rowNo}`}>
+      {copy === 'look-alike' && <div className="segmented-control import-choice" role="group" aria-label={rowLabel(row)}>
         <button type="button" className={!row.ticked ? 'segment selected' : 'segment'} aria-pressed={!row.ticked} disabled={busy} onClick={() => choose(row.rowNo, { tick: false, anotherCopy: false })}>Skip</button>
         <button type="button" className={row.ticked ? 'segment selected' : 'segment'} aria-pressed={row.ticked} disabled={busy} onClick={() => choose(row.rowNo, { tick: true, anotherCopy: true })}>It&apos;s another copy</button>
       </div>}
@@ -210,8 +236,9 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
         <thead><tr><th scope="col">Differs</th><th scope="col">In the app</th><th scope="col">In the import</th></tr></thead>
         <tbody>{row.conflicts.map((diff) => <tr key={diff.field}><th scope="row">{CONFLICT_LABELS[diff.field]}</th><td>{cell(diff.field, 'app', diff.app)}</td><td>{cell(diff.field, 'import', diff.import)}</td></tr>)}</tbody>
       </table>
+      {row.suggested === 'import' && <p className="import-hint">{SUGGEST_IMPORT}</p>}
       <fieldset className="import-answer" disabled={busy}>
-        <legend className="visually-hidden">Row {row.rowNo}: which version to keep</legend>
+        <legend className="visually-hidden">{rowLabel(row)}: which version to keep</legend>
         <label><input type="radio" name={name} checked={mode === 'app'} onChange={() => choose(row.rowNo, { conflict: 'app' })} /> Keep the app&apos;s</label>
         <label><input type="radio" name={name} checked={mode === 'import'} onChange={() => choose(row.rowNo, { conflict: 'import' })} /> Use the import&apos;s</label>
         {row.conflicts.length > 1 && <label><input type="radio" name={name} checked={mode === 'field'} onChange={() => choose(row.rowNo, { conflict: {} })} /> Pick per field</label>}
@@ -223,9 +250,9 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
 
   return <Modal title="Import awards" onClose={close}><div className="award-import">
     {stage === 'input' && <form className="modal-form award-import-input" onSubmit={(event) => { event.preventDefault(); void read(text, 'the paste') }}>
-      <p className="import-intro">Copy the night&apos;s rows from the loot spreadsheet, with the header row, and paste them here, or pick a .csv file. Nothing is saved until you confirm.</p>
-      <p className="import-columns">Columns: {SHEET_COLUMNS.map((column) => `${column.header}${column.required ? '' : ' (optional)'}`).join(', ')}</p>
-      <label>Rows<textarea value={text} rows={8} spellCheck={false} wrap="off" placeholder={SHEET_COLUMNS.map((column) => column.header).join('\t')} onChange={(event) => setText(event.target.value)} autoFocus /></label>
+      <p className="import-intro">Paste the addon&apos;s awards string, or the night&apos;s rows from the loot spreadsheet with the header row, or pick a .csv file. Nothing is saved until you confirm.</p>
+      <p className="import-columns">Spreadsheet columns: {SHEET_COLUMNS.map((column) => `${column.header}${column.required ? '' : ' (optional)'}`).join(', ')}</p>
+      <label>Paste<textarea value={text} rows={8} spellCheck={false} wrap="off" placeholder={SHEET_COLUMNS.map((column) => column.header).join('\t')} onChange={(event) => setText(event.target.value)} autoFocus /></label>
       {problems.length > 0 && <ul className="import-problems" role="alert">{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>}
       <input ref={fileInput} type="file" className="visually-hidden" tabIndex={-1} aria-hidden="true" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain" onChange={(event) => void pickFile(event)} />
       <div className="modal-actions">
@@ -236,7 +263,7 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
     </form>}
 
     {(stage === 'preview' || stage === 'confirm') && <>
-      <p className="import-intro"><strong>{plural(rows.length, 'row', 'rows')}</strong> read from {source}: {tally.map((entry) => plural(entry.count, ...CATEGORY_COUNTS[entry.category])).join(', ')}.</p>
+      <p className="import-intro"><strong>{plural(rows.length, unit, `${unit}s`)}</strong> read from {source}: {tally.map((entry) => plural(entry.count, ...CATEGORY_COUNTS[entry.category])).join(', ')}.</p>
       {conflicts > 0 && <div className="import-bulk" role="group" aria-label="Answer every conflict">
         <span>{plural(conflicts, 'conflict', 'conflicts')}:</span>
         <button type="button" className="button button-secondary" disabled={busy || stage === 'confirm'} onClick={() => setChoices(answerAllConflicts(preview, 'app', choices))}>Keep the app&apos;s for all</button>
@@ -247,10 +274,10 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
         <ol className="import-list">{preview.map((row) => <li key={row.rowNo} className={`import-row import-${row.category}`}>
           <div className="import-row-head">
             {row.tickable
-              ? <input type="checkbox" className="import-tick" checked={row.ticked} disabled={busy} onChange={(event) => choose(row.rowNo, { tick: event.target.checked })} aria-label={`Save row ${row.rowNo}`} />
+              ? <input type="checkbox" className="import-tick" checked={row.ticked} disabled={busy} onChange={(event) => choose(row.rowNo, { tick: event.target.checked })} aria-label={`Save ${rowLabel(row).toLowerCase()}`} />
               : <span className="import-tick-none" aria-hidden="true" />}
             <span className="import-tag">{CATEGORY_LABELS[row.category]}</span>
-            <span className="import-rowno">Row {row.rowNo}</span>
+            <span className="import-rowno">{rowLabel(row)}</span>
             <strong className="import-item">{row.cells.item || '(no item)'}</strong>
             {character(row)}
           </div>
@@ -282,7 +309,7 @@ export function AwardImportModal({ close, live }: { close: () => void; live: Tab
         return <li key={result.rowNo} className={`import-row import-result-${result.kind}`}>
           <div className="import-row-head">
             <span className="import-tag">{RESULT_LABELS[result.kind]}</span>
-            <span className="import-rowno">Row {result.rowNo}</span>
+            <span className="import-rowno">{row ? rowLabel(row) : `Row ${result.rowNo}`}</span>
             <strong className="import-item">{row?.cells.item || '(no item)'}</strong>
             {row && character(row)}
           </div>

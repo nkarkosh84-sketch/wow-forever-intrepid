@@ -284,6 +284,19 @@ describe('automatic immutable raid start snapshots', () => {
     assert.equal('email' in account, false)
   })
 
+  test('captures additional teams and their colors without rewriting their names or placements', async () => {
+    const ref = raid.collection('planning').doc('working')
+    const plan = (await ref.get()).data()
+    const added = { key: `custom-10-${'a'.repeat(32)}`, name: 'Fifth team', color: '#123456', characterIds: [] }
+    plan.lineups[0].teams.push(added)
+    await ref.update({ lineups: plan.lineups })
+    const result = await startSweep()
+    assert.equal(result.captured, 1)
+    const saved = (await raid.collection('snapshots').doc('start').collection('lineups').doc('10').get()).data()
+    assert.deepEqual(saved.teams.at(-1), added)
+    assert.equal(saved.teams[0].name, 'Sky Team')
+  })
+
   test('stores a full 120-character 10/20/40 capture without oversized documents', async () => {
     const roster = guild.collection('roster')
     const planRef = raid.collection('planning').doc('working')
