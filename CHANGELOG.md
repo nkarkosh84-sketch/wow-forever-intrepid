@@ -6,6 +6,7 @@ These entries reconcile changes present in verified production releases. They do
 
 ## Unreleased
 
+- **Loot priorities:** when an item goes to someone who is not on its list, or a second copy goes to someone listed once, the list now says so underneath, for example *Also received outside the list: Jorren Ashvale (Roll, Nov 28)*.
 - **Raid History:** leaders can review provisional participation from starting lineups, with separate bench and unplaced counts, per-character raid details, days since the last captured bench, and missing snapshots marked unknown. Earlier raids can be included with a warning. (RAID-005)
 
 

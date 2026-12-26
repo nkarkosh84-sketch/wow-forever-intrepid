@@ -118,6 +118,61 @@ describe('listingProgress', () => {
   })
 })
 
+// LOOT-015: what the list does not show, so it can be shown under it.
+describe('listingProgress outside', () => {
+  const ids = (awards: ({ id?: string } | undefined)[]) => awards.map((one) => one?.id)
+  it('is empty when every award stands on a line, and when there are no awards', () => {
+    assert.deepEqual(listingProgress(priority(['Morrow', 'Vex']), []).outside, [])
+    assert.deepEqual(listingProgress(priority(['Morrow', 'Vex']), [award('Morrow'), award('Vex')]).outside, [])
+  })
+  it('has an award to someone who is not listed', () => {
+    assert.deepEqual(ids(listingProgress(priority(['Morrow']), [{ ...award('Stranger'), id: 's' }, { ...award('Morrow'), id: 'm' }]).outside), ['s'])
+  })
+  it('has a listed person\'s receipts beyond their listings, the oldest on the line', () => {
+    const awards = [{ ...award('Morrow'), id: 'second', awardedAt: '2026-12-16' }, { ...award('Morrow'), id: 'first', awardedAt: '2026-12-09' }, { ...award('Morrow'), id: 'third', awardedAt: '2026-12-23' }]
+    const progress = listingProgress(priority(['Morrow', 'Vex']), awards)
+    assert.deepEqual(ids(progress.receipts), ['first', undefined])
+    assert.deepEqual(ids(progress.outside), ['second', 'third'])
+  })
+  it('gives a person listed twice their second receipt on the line, and only the third outside', () => {
+    const awards = ['2026-12-09', '2026-12-16', '2026-12-23'].map((awardedAt, at) => ({ ...award('Morrow'), id: `m${at}`, awardedAt }))
+    const progress = listingProgress(priority(['Morrow', 'Vex', 'Morrow']), awards)
+    assert.deepEqual(ids(progress.receipts), ['m0', undefined, 'm1'])
+    assert.deepEqual(ids(progress.outside), ['m2'])
+  })
+  it('is oldest first across people, in the order the lines use, whatever order the awards arrive in', () => {
+    const awards = [
+      { ...award('Vex'), id: 'vex', awardedAt: '2026-12-16' },
+      { ...award('Stranger'), id: 'late', awardedAt: '2026-12-09', createdAt: { toMillis: () => 2000 } },
+      { ...award('Wanderer'), id: 'early', awardedAt: '2026-12-09', createdAt: { toMillis: () => 1000 } },
+    ]
+    const list = priority(['Morrow'])
+    assert.deepEqual(ids(listingProgress(list, awards).outside), ['early', 'late', 'vex'])
+    assert.deepEqual(ids(listingProgress(list, [...awards].reverse()).outside), ['early', 'late', 'vex'])
+  })
+  it('leaves out removed awards, and awards of other priorities and other items', () => {
+    const awards = [
+      { ...award('Stranger', { status: 'removed' }), id: 'gone' },
+      { ...award('Stranger', { priorityId: 'p2' }), id: 'other-list' },
+      { ...award('Stranger', { priorityId: '', item: 'Another Item' }), id: 'other-item' },
+      { ...award('Stranger', { priorityId: '' }), id: 'manual' },
+    ]
+    assert.deepEqual(ids(listingProgress(priority(['Morrow']), awards).outside), ['manual'])
+  })
+  it('has every award when nobody is listed, and an award given for a note', () => {
+    assert.deepEqual(ids(listingProgress(priority([]), [{ ...award('Morrow'), id: 'm' }]).outside), ['m'])
+    const noteOnly = { ...priority(['Any warlock']), rankedIds: [''] }
+    assert.deepEqual(ids(listingProgress(noteOnly, [{ ...award('Vex'), id: 'v' }]).outside), ['v'])
+  })
+  it('changes nothing else', () => {
+    const list = priority(['Morrow', 'Vex'])
+    const awards = [award('Morrow'), award('Morrow'), award('Stranger')]
+    const { outside, ...rest } = listingProgress(list, awards)
+    assert.equal(outside.length, 2)
+    assert.deepEqual(rest, { received: [true, false], receipts: [awards[0], undefined], next: 1, complete: false })
+  })
+})
+
 describe('awardsForPriority', () => {
   it('keeps awards recorded from the priority and unlinked awards for the same item', () => {
     const list = priority(['Morrow'])

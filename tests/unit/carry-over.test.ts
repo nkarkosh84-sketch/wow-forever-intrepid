@@ -52,6 +52,17 @@ describe('received marks on a carried-over priority', () => {
     assert.deepEqual(listingProgress(second, awards, lookup).received, [true, true])
     assert.equal(listingProgress(second, awards, lookup).complete, true)
   })
+  it('shows outside the list an earlier phase\'s award to someone who is not on it, as the earlier phase does', () => {
+    const awards = [award('Aria', 'p1', 0), award('Cleo', 'p1', 0)]
+    assert.deepEqual(listingProgress(second, awards, lookup).outside.map((one) => one.recipient), ['Cleo'])
+    assert.deepEqual(listingProgress(first, awards, lookup).outside.map((one) => one.recipient), ['Cleo'])
+  })
+  it('shows outside the list a Record loot award to someone not on it from a phase the list was carried from, and none from any other phase', () => {
+    const roll = (phaseNo: number) => award('Cleo', '', phaseNo)
+    assert.deepEqual(listingProgress(second, [roll(0)], lookup).outside.map((one) => one.recipient), ['Cleo'])
+    assert.deepEqual(listingProgress(second, [roll(2)], lookup).outside, [])
+    assert.deepEqual(listingProgress(first, [roll(1)], lookup).outside, [])
+  })
   it('follows the chain across several phases', () => {
     assert.deepEqual(listingProgress(third, [award('Aria', 'p1', 0), award('Brock', 'p2', 1)], lookup).received, [true, true])
   })

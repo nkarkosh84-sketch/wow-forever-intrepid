@@ -59,6 +59,10 @@
 :root[data-theme='dark'] .ranking-heading .order-lock:hover { color: #b9dcf5; border-color: #3a4b61; background: #2a4058; }
 :root[data-theme='dark'] .ranking-heading .order-lock[aria-pressed='true'] { color: #f0c987; border-color: #6d5a2a; background: #4a3a1c; }
 
+/* LOOT-015: under the list, the awards of the item that no line stands on (someone off the list, or a second copy for someone listed once). */
+.also-received { margin: 8px 0 0; color: #6a776e; font-size: 10px; line-height: 1.45; }
+:root[data-theme='dark'] .also-received { color: #b3c1cf; }
+
 /* Where a priority came from, when it was carried over. */
 .carried-tag { display: block; margin-top: 3px; color: #7a8a7f; font-size: 9px; font-weight: 700; letter-spacing: .02em; }
 :root[data-theme='dark'] .carried-tag { color: #94a5b6; }

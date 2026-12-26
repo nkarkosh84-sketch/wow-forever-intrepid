@@ -7,16 +7,9 @@ import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
 import { provenanceLine, saverName } from './provenance'
 import { ReceiptFixModal } from './ReceiptFixModal'
-import { awardState, howDecided, moreLabel, placeOf, RECENT_STEP, recentAwards, recentPage } from './recentAwards'
+import { awardState, howDecided, moreLabel, nightOf, placeOf, RECENT_STEP, recentAwards, recentPage } from './recentAwards'
 import '../../shared/ui/spacing.css'
 import './RecentAwards.css'
-
-// A raid night for a row: "Dec 9", with the year when it is not this year.
-function nightOf(day: string) {
-  const date = new Date(`${day}T12:00:00`)
-  if (Number.isNaN(date.getTime())) return day || 'No date'
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })
-}
 
 // Recently recorded (LOOT-014): every award of the current phase, newest raid night first, with or without a priority list, so a leader can move one to
 // someone else or remove it. Before priority lists exist (the first raid nights) every award is a Record loot award, and the x on a priority line, the

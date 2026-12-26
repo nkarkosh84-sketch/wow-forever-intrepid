@@ -66,10 +66,22 @@ export function awardState(award: { status?: unknown; rev?: number; createdBy?: 
   return 'recorded'
 }
 
+/** How a manual award says it was decided: Roll, Council or Other; none when it says nothing the app knows. */
+export function decisionLabel(decision: unknown): string | undefined {
+  return DECISIONS.find((option) => option.value === decision)?.label
+}
+
 /** How the drop was given: from a priority list, or how a manual award says it was decided (Roll, Council, Other). An older award that says neither is "Not noted". */
 export function howDecided(award: { priorityId?: string; decision?: unknown }): string {
   if (award.priorityId) return 'Priority list'
-  return DECISIONS.find((option) => option.value === award.decision)?.label ?? 'Not noted'
+  return decisionLabel(award.decision) ?? 'Not noted'
+}
+
+/** A raid night for a row: "Dec 9", with the year when it is not the year of `today`. A day that cannot be read is shown as it is ("No date" when empty). */
+export function nightOf(day: string, today = new Date()): string {
+  const date = new Date(`${day}T12:00:00`)
+  if (Number.isNaN(date.getTime())) return day || 'No date'
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) })
 }
 
 /** Where it dropped, for the row: "dungeon, boss", the dungeon alone, the boss alone, or nothing when neither was noted. */
