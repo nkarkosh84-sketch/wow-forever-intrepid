@@ -92,6 +92,32 @@ describe('the priority list filters', () => {
     const shown = (items: unknown[]) => visiblePriorities(items as Parameters<typeof visiblePriorities>[0], awards, '', { ...noPriorityFilters, hideCompleted: true }, slotOf, undefined, who).map((priority) => priority.id)
     assert.deepEqual(shown([complete, priorities[0]]), ['pr1'])
   })
+  it('hides an item nobody is listed for with the completed ones, but not one listed only with a note', () => {
+    const unassigned = list({ id: 'pr4', rankedPlayers: [], rankedIds: undefined })
+    const noteOnly = list({ id: 'pr5', rankedPlayers: ['Open roll'], rankedIds: [''] })
+    const items = [unassigned, noteOnly, priorities[0]] as Parameters<typeof visiblePriorities>[0]
+    const shown = (hideCompleted: boolean) => visiblePriorities(items, [], '', { ...noPriorityFilters, hideCompleted }, slotOf, undefined, who).map((priority) => priority.id)
+    assert.deepEqual(shown(true), ['pr5', 'pr1'])
+    assert.deepEqual(shown(false), ['pr4', 'pr5', 'pr1'])
+  })
+  it('combines the search and every filter, and shows everything again once they are cleared', () => {
+    const items = [
+      list(),
+      list({ id: 'pr6', encounter: 'Test Hall · Keeper' }),
+      list({ id: 'pr7', item: 'Ring of the Keeper', encounter: 'Test Hall · Keeper', rankedPlayers: ['Vex'], rankedIds: ['p-3'] }),
+      list({ id: 'pr8', encounter: 'Test Hall · Keeper', rankedPlayers: [], rankedIds: undefined }),
+      list({ id: 'pr9', encounter: 'Cave · Queen' }),
+    ] as Parameters<typeof visiblePriorities>[0]
+    const slots: Record<string, string> = { pr1: 'Finger', pr6: 'Finger', pr7: 'Finger', pr8: 'Finger', pr9: 'Back' }
+    const awards = [award('Vex', { priorityId: 'pr7', recipientId: 'p-3' })]
+    const shown = (query: string, filters: Partial<typeof noPriorityFilters>) => visiblePriorities(items, awards, query, { ...noPriorityFilters, ...filters }, (priority) => slots[priority.id], undefined, who).map((priority) => priority.id)
+    const narrow = { encounter: 'd:test hall', slot: 'Finger', player: 'id:p-2' }
+    assert.deepEqual(shown('', narrow), ['pr1', 'pr6'])
+    assert.deepEqual(shown('', { ...narrow, player: '', hideCompleted: true }), ['pr1', 'pr6'])
+    assert.deepEqual(shown('', { encounter: 'b:test hall|keeper', hideCompleted: true }), ['pr6'])
+    assert.deepEqual(shown('keeper', { slot: 'Finger' }), ['pr6', 'pr7', 'pr8'])
+    assert.deepEqual(shown('', noPriorityFilters), ['pr1', 'pr6', 'pr7', 'pr8', 'pr9'])
+  })
   it('offers each person on a character line once, by current name, and never a note', () => {
     const options = filterOptions(priorities, noPriorityFilters, who).players
     assert.deepEqual(options, [{ key: 'id:p-2', name: 'Aurelia' }, { key: 'id:p-1', name: 'Morrowind' }, { key: 'id:p-3', name: 'Vex' }])

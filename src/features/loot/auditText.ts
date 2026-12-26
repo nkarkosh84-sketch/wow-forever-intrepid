@@ -2,6 +2,7 @@ import { readLines } from '../../shared/game/candidates.ts'
 import { encounterLabel } from '../../shared/game/encounter.ts'
 import type { AuditEntry } from '../../shared/game/lootAudit.ts'
 import { phaseDateLabel } from '../../shared/game/phases.ts'
+import { provenanceLine } from './provenance.ts'
 
 // The Log in words: one line for what happened, then what changed. Pure, so Node tests it; the dialog only lays it out.
 
@@ -12,6 +13,7 @@ const fieldLabels: Record<string, string> = {
   rankedIds: 'Candidate lines', prioritySnapshotIds: 'Candidate lines at the time',
   awardedAt: 'Award date', awardNote: 'Award note', prioritySnapshot: 'Candidates at the time', councilNoteSnapshot: 'Council note at the time',
   decision: 'Decision', status: 'Status', removedReason: 'Reason for removal',
+  sourceKind: 'Imported from', sourceId: 'Source id', sourceRev: 'Addon revision', sourcePriority: 'Priority in the addon', recordedBy: 'Recorded by',
   key: 'Creature key', name: 'Name', kind: 'Kind', players: 'Players', order: 'Place in the order', itemIds: 'Items', hiddenItemIds: 'Hidden items', removed: 'Removed',
 }
 
@@ -229,7 +231,10 @@ export function describeEntry(entry: AuditEntry, phaseName: (no: number) => stri
     switch (entry.action) {
       case 'create': {
         const who = typeof entry.after.recipient === 'string' ? entry.after.recipient : 'someone'
-        return { title: `Awarded ${item} to ${who}`, details: listed(entry.after).filter((line) => !/^(Item|Recipient|Priority):/.test(line)) }
+        // An imported award (LOOT-005) says first where it came from, who uploaded it and when it was decided; its source fields are in that line.
+        const imported = provenanceLine(entry.after, entry.byName)
+        const details = listed(entry.after).filter((line) => !/^(Item|Recipient|Priority|Imported from|Source id|Addon revision|Recorded by):/.test(line))
+        return { title: `Awarded ${item} to ${who}`, details: imported ? [imported, ...details] : details }
       }
       case 'remove': {
         const to = lookups.awardRecipient?.(entry.targetId)

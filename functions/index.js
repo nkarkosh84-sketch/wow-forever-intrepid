@@ -5,11 +5,12 @@ import { onDocumentWritten } from 'firebase-functions/v2/firestore'
 import { onSchedule } from 'firebase-functions/v2/scheduler'
 import { addAbsence, removeAbsence, updateAbsence, saveResponse, synchronizeGuild, synchronizeMember, synchronizeRaid } from './raids.js'
 import { submitCharacterRequest as submitCharacterChange, resolveCharacterRequest as resolveCharacterChange } from './characters.js'
-import { changePlacement, createScheduledRaid as createRaid, initializePlanning, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
+import { changePlacement, createScheduledRaid as createRaid, initializePlanning, synchronizeOpenPlanning, synchronizePlanning, synchronizePlanningGuild } from './raidPlanning.js'
 import { runRaidStartSnapshotSweep, sweepRunAt } from './raidStartSnapshot.js'
 import { changeStandingTeam } from './standingTeams.js'
 import { deleteRosterCharacter as deleteCharacter } from './rosterDeletion.js'
 import { recoverDeletionFreeze } from './rosterDeletionFreeze.js'
+import { createExtraTeam, editExtraTeam } from './teamDefinitions.js'
 
 initializeApp()
 const db = getFirestore()
@@ -17,6 +18,8 @@ const options = { region: 'us-central1', maxInstances: 5 }
 
 export const createScheduledRaid = onCall(options, (request) => createRaid(db, request))
 export const changeStandingTeamAssignment = onCall(options, (request) => changeStandingTeam(db, request))
+export const addRaidTeam = onCall(options, (request) => createExtraTeam(db, request))
+export const editRaidTeam = onCall(options, (request) => editExtraTeam(db, request))
 export const initializeScheduledRoster = onCall(options, (request) => initializePlanning(db, request))
 export const changeScheduledPlacement = onCall(options, (request) => changePlacement(db, request))
 export const submitCharacterRequest = onCall(options, (request) => submitCharacterChange(db, request))
@@ -72,3 +75,23 @@ export const synchronizeRaidInvitationsFromRoster = onDocumentWritten({
 export const synchronizeRaidInvitationsFromMembership = onDocumentWritten({
   ...options, document: 'guilds/{guildId}/members/{uid}', retry: true,
 }, (event) => synchronizePlanningGuild(db, event.params.guildId))
+
+export const synchronizeRaidInvitationsFromStanding10 = onDocumentWritten({
+  ...options, document: 'guilds/{guildId}/teamAssignments/{characterId}', retry: true,
+}, (event) => synchronizePlanningGuild(db, event.params.guildId))
+
+export const synchronizeRaidInvitationsFromStanding20 = onDocumentWritten({
+  ...options, document: 'guilds/{guildId}/teamAssignments20/{characterId}', retry: true,
+}, (event) => synchronizePlanningGuild(db, event.params.guildId))
+
+export const synchronizeRaidInvitationsFromStanding40 = onDocumentWritten({
+  ...options, document: 'guilds/{guildId}/teamAssignments40/{characterId}', retry: true,
+}, (event) => synchronizePlanningGuild(db, event.params.guildId))
+
+export const synchronizeRaidTeams = onDocumentWritten({
+  ...options, document: 'guilds/{guildId}/settings/extraTeams', retry: true,
+}, (event) => synchronizePlanningGuild(db, event.params.guildId))
+
+export const reconcileOpenRaidInvitations = onSchedule({
+  ...options, schedule: '*/5 * * * *', timeZone: 'Etc/UTC', timeoutSeconds: 240, retryCount: 0,
+}, () => synchronizeOpenPlanning(db))

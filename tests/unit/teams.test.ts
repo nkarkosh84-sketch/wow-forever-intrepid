@@ -146,14 +146,12 @@ describe('raid team assignment workflow', () => {
     assert.deepEqual(conflictingTeamGroups('blue', roster, afterMove).map((group) => group.map((entry) => entry.id)), [['morrow', 'vex']])
   })
 
-  it('preserves the team capacity validation', async () => {
+  it('allows standing team overflow beyond the raid size', async () => {
     const roster = Array.from({ length: 11 }, (_, index) => player(`player-${index}`, `Player ${index}`))
     const assignments = Object.fromEntries(roster.slice(0, 10).map((entry) => [entry.id, 'blue']))
-    let writeCount = 0
-    const errors: string[] = []
-    await assignTeamMember({ playerId: 'player-10', team: 'blue', roster, assignments, teams: teamOptions, persist: async () => { writeCount += 1 }, onConflict: () => {}, setMutationError: (message) => errors.push(message) })
-    assert.equal(writeCount, 0)
-    assert.match(errors.at(-1) ?? '', /Blue is full/)
+    const writes: [string, string][] = []
+    await assignTeamMember({ playerId: 'player-10', team: 'blue', roster, assignments, teams: teamOptions, persist: async (id, team) => { writes.push([id, team]) }, onConflict: () => {}, setMutationError: () => {} })
+    assert.deepEqual(writes, [['player-10', 'blue']])
   })
 
   it('does not persist a character that is missing from the roster', async () => {

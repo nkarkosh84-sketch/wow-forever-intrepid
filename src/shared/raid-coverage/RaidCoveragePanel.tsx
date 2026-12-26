@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { HelpPopover } from '../../shared/ui/HelpPopover'
-import type { RaidGroup, StandingTeam } from '../../guildApi'
+import type { FixedRaidGroup, StandingTeam } from '../../guildApi'
 import type { RaidView, TeamOption } from '../../shared/game/teams'
 import { calculateCoverage, summaryText } from './calculateCoverage'
 import { coverageEffects } from './coverageData'
 import { displayHint, displayLabel, encounterEffects, planningExplanation, standardEffects, statusGlyphs } from './coverageDisplay'
-import { assignedMembers, coverageTargets } from './teamSelection'
+import { assignedMembers, coverageTargets, type CoverageTarget } from './teamSelection'
 import { providerRulesOf } from './coverageTooltip'
 import type { CoverageMember, CoverageStatus, EffectKind, ProviderMatch, RequirementResult } from './types'
 import './RaidCoveragePanel.css'
@@ -46,15 +46,16 @@ function RequirementRow({ requirement }: { requirement: RequirementResult }) {
   </li>
 }
 
-export function RaidCoveragePanel({ view, teams, groupNames, players, assignments }: {
+export function RaidCoveragePanel({ view, teams, groupNames, players, assignments, targets: providedTargets }: {
   view: RaidView
   teams: TeamOption[]
-  groupNames: Record<RaidGroup, string>
+  groupNames: Record<FixedRaidGroup, string>
   players: CoverageMember[]
   assignments: Record<string, StandingTeam>
+  targets?: CoverageTarget[]
 }) {
   const [selected, setSelected] = useState('')
-  const targets = coverageTargets(view, teams, groupNames)
+  const targets = providedTargets ?? coverageTargets(view, teams, groupNames)
   const target = targets.find((entry) => entry.key === selected) ?? targets[0]
   const members = assignedMembers(target.parts, players, assignments)
   const report = calculateCoverage(standardEffects(coverageEffects), members)
@@ -62,7 +63,7 @@ export function RaidCoveragePanel({ view, teams, groupNames, players, assignment
 
   return <details className="cov-panel">
     <summary className="cov-summary">
-      <span className="cov-title">Buff and debuff coverage</span>
+      <span className="cov-title">Buff and Debuff Coverage</span>
       <span className="cov-counts">{summaryText(report)}</span>
     </summary>
     <div className="cov-body">

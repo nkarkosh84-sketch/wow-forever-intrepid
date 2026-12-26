@@ -8,7 +8,7 @@ import { classAccent } from '../game/classes'
 import { ClassAvatar } from '../ui/ClassAvatar'
 import { RolePill } from '../ui/RolePill'
 
-export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dropActive, onDragStart, onDragOver, onDragLeave, onDrop, title = 'Available roster', description, hint, memberNote, memberStatus, dragHint }: {
+export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dropActive, onDragStart, onDragOver, onDrop, title = 'Available roster', description, hint, memberNote, memberStatus, dragHint }: {
   players: Player[]
   hiddenAlts: number
   totalPlayers: number
@@ -22,13 +22,17 @@ export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dr
   dropActive: boolean
   onDragStart: (event: ReactDragEvent<HTMLDivElement>, playerId: string) => void
   onDragOver: (event: ReactDragEvent<HTMLElement>) => void
-  onDragLeave: () => void
   onDrop: (event: ReactDragEvent<HTMLElement>) => void
 }) {
   const roles: Role[] = ['Tank', 'Healer', 'Melee', 'Ranged']
+  function dropPool(event: ReactDragEvent<HTMLElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    onDrop(event)
+  }
 
-  return <aside className={`guild-roster-pool${dropActive ? ' drop-active' : ''}`} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-    <header className="guild-roster-pool-header"><div><h3>{title}</h3><p>{description ?? <>{players.length} ready and unassigned{hiddenAlts ? ` (${hiddenAlts} ${hiddenAlts === 1 ? 'alt' : 'alts'} hidden)` : ''} · {totalPlayers} total roster characters</>}</p></div><ArtIcon src={membersArt} className="roster-pool-art-icon" /></header>
+  return <aside className={`guild-roster-pool${dropActive ? ' drop-active' : ''}`} onDragEnter={onDragOver} onDragOver={onDragOver} onDrop={dropPool}>
+    <header className="guild-roster-pool-header"><div><h3>{title}</h3><p>{description ?? <>{players.length} eligible and unassigned{hiddenAlts ? ` (${hiddenAlts} ${hiddenAlts === 1 ? 'alt' : 'alts'} hidden)` : ''} · {totalPlayers} total roster characters</>}</p></div><ArtIcon src={membersArt} className="roster-pool-art-icon" /></header>
     {roles.map((role) => {
       const group = players.filter((player) => player.role === role).sort((a, b) => a.name.localeCompare(b.name))
       return <details className={`roster-role-group role-group-${role.toLowerCase()}`} key={role} open={group.length > 0}>
@@ -40,6 +44,6 @@ export function GuildRosterPool({ players, hiddenAlts, totalPlayers, canEdit, dr
         })}{!group.length && <p className="roster-role-empty">No {role.toLowerCase()} characters</p>}</div>
       </details>
     })}
-    {canEdit && <p className="roster-pool-drop-hint">{hint ?? 'Drop here to remove a standing assignment. Only raid-ready mains and alts appear in the available roster.'}</p>}
+    {canEdit && <p className="roster-pool-drop-hint">{hint ?? 'Drop here to remove a standing assignment. Mains and alts with Reached level 60 checked appear in the available roster.'}</p>}
   </aside>
 }

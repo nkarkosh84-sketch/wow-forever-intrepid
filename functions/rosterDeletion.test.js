@@ -23,7 +23,7 @@ const request = (changes = {}, uid = 'leader') => ({
 })
 const remove = (changes, uid) => deleteRosterCharacter(db, request(changes, uid))
 const rejected = (operation, code) => assert.rejects(operation, (error) => error.code === code)
-const ready = { schemaVersion: 1, ready: true, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, true])) }
+const ready = { schemaVersion: 1, ready: true, checklist: Object.fromEntries(readinessChecks.map(({ key }) => [key, true])), updatedBy: 'member', updatedAt: Timestamp.fromMillis(10) }
 const assign = (size, team, characterId = 'main') => changeStandingTeam(db, {
   auth: { uid: 'leader' }, data: { guildId: guild.id, size, team, characterId },
 })

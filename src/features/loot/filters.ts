@@ -12,13 +12,14 @@ export function filterPriorities(priorities: LootPriority[], query: string, who:
 
 // The search box and the toolbar filters together. slotOf gives the filter's slot choice for a priority, or undefined while its item has not
 // been looked up yet (it then matches no slot until it is). The player filter holds a person key (see makeWho), so a character is found under
-// a new name and by an old name alike.
+// a new name and by an old name alike. Hide completed & unassigned also hides an item nobody is listed for yet (its row says Needs players);
+// a list holding only a note keeps its item, as the note is the council's decision.
 export function visiblePriorities(priorities: LootPriority[], awards: Award[], query: string, filters: PriorityFilters, slotOf: (priority: LootPriority) => string | undefined, lookup: PriorityLookup | undefined, who: Who) {
   return filterPriorities(priorities, query, who).filter((priority) =>
     matchesEncounterScope(priority.encounter, filters.encounter)
     && (!filters.player || readLines(priority).some((line) => who.lineKey(line) === filters.player))
     && (!filters.slot || slotOf(priority) === filters.slot)
-    && (!filters.hideCompleted || !listingProgress(priority, awards, lookup, who).complete))
+    && (!filters.hideCompleted || (priority.rankedPlayers.length > 0 && !listingProgress(priority, awards, lookup, who).complete)))
 }
 
 export type PlayerOption = { key: string; name: string }

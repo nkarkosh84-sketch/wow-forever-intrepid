@@ -8,6 +8,7 @@ import type { TabContext } from '../../shared/tabs/types'
 import { ArtIcon } from '../../shared/ui/ArtIcon'
 import { Modal } from '../../shared/ui/Modal'
 import { listingProgress, priorityLookup, recipientChoices } from './completion'
+import { provenanceLine, saverName } from './provenance'
 import { FIX_REASON_MAX, moveChanges, reasonProblem, receiptChanged } from './receiptFix'
 import './ReceiptFix.css'
 
@@ -70,7 +71,7 @@ export function ReceiptFixModal({ priority, award, close, live }: { priority?: P
   }
 
   return <Modal title="Fix receipt" onClose={close}>
-    <div className="award-modal-item"><span className="item-gem"><ArtIcon src={coinsArt} className="loot-art-icon" /></span><span><strong>{award.item}</strong><small>Received by {shown} {'·'} {award.awardedAt}{recordedIn ? ` · recorded in ${recordedIn}` : ''}</small></span></div>
+    <div className="award-modal-item"><span className="item-gem"><ArtIcon src={coinsArt} className="loot-art-icon" /></span><span><strong>{award.item}</strong><small>Received by {shown} {'·'} {award.awardedAt}{recordedIn ? ` · recorded in ${recordedIn}` : ''}</small>{award.sourceKind && <small>{provenanceLine(award, saverName(award.createdBy, live.identity, live.data.members))}</small>}</span></div>
     <form className="modal-form receipt-fix-form" onSubmit={(event) => void submit(event)}>
       <fieldset className="receipt-fix-modes">
         <legend>What needs fixing?</legend>

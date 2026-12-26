@@ -46,7 +46,7 @@ export function PrioritiesToolbar({ ctx }: { ctx: TabContext }) {
   return <div className="loot-filters">
     <div className="segmented-control" role="group" aria-label="Loot list view">
       <button className={filters.hideCompleted ? 'segment' : 'segment selected'} onClick={() => setPriorityFilters({ hideCompleted: false })} aria-pressed={!filters.hideCompleted}>All items</button>
-      <button className={filters.hideCompleted ? 'segment selected' : 'segment'} onClick={() => setPriorityFilters({ hideCompleted: true })} aria-pressed={filters.hideCompleted}>Hide completed</button>
+      <button className={filters.hideCompleted ? 'segment selected' : 'segment'} onClick={() => setPriorityFilters({ hideCompleted: true })} aria-pressed={filters.hideCompleted}>Hide completed & unassigned</button>
     </div>
     <div className="segmented-control" role="group" aria-label="Loot list layout">
       <button className={filters.grouped ? 'segment selected' : 'segment'} onClick={() => setPriorityFilters({ grouped: true })} aria-pressed={filters.grouped}>By boss</button>

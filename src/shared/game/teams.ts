@@ -1,5 +1,6 @@
-import type { RaidGroup, StandingTeam, TenManTeam } from '../../guildApi'
+import type { FixedRaidGroup, FixedTenManTeam, RaidGroup, StandingTeam, TenManTeam } from '../../guildApi'
 import type { Role } from './classes'
+import type { ExtraTeam } from './extraTeams'
 
 export type RaidView = 10 | 20 | 40
 export type TeamCharacter = { id: string; mainId?: string }
@@ -39,20 +40,23 @@ export function conflictingTeamGroups<T extends TeamCharacter>(team: StandingTea
   return [...groups.values()].filter((group) => group.length > 1)
 }
 
-export const tenManTeams: { key: TenManTeam; name: string }[] = [
+export const tenManTeams: { key: FixedTenManTeam; name: string }[] = [
   { key: 'blue', name: 'Blue' },
   { key: 'yellow', name: 'Yellow' },
   { key: 'red', name: 'Red' },
   { key: 'white', name: 'White' },
 ]
 
-export type TeamOption = { key: TenManTeam; name: string }
-export type StandingTeamOption = { key: StandingTeam; name: string }
+export type TeamOption = { key: TenManTeam; name: string; color?: string }
+export type StandingTeamOption = { key: StandingTeam; name: string; color?: string }
 
 // The four 10-player teams with the names a Guild Leader chose in Settings.
-export const namedTeams = (names: Record<TenManTeam, string>): TeamOption[] => tenManTeams.map((team) => ({ key: team.key, name: names[team.key] }))
+export const namedTeams = (names: Record<FixedTenManTeam, string>, extra: ExtraTeam[] = []): TeamOption[] => [
+  ...tenManTeams.map((team) => ({ key: team.key, name: names[team.key] })),
+  ...extra.filter((team): team is ExtraTeam & { key: `custom-10-${string}` } => team.size === 10 && team.key.startsWith('custom-10-')),
+]
 
-export type GroupDefinition = { key: RaidGroup; size: 20 | 40 }
+export type GroupDefinition = { key: FixedRaidGroup; size: 20 | 40 }
 
 export const groups20: GroupDefinition[] = [
   { key: 'green', size: 20 },
@@ -61,16 +65,19 @@ export const groups20: GroupDefinition[] = [
 
 export const group40: GroupDefinition = { key: 'brown', size: 40 }
 
-export function standingTeamOptions(size: RaidView, teamNames: Record<TenManTeam, string>, groupNames: Record<RaidGroup, string>): StandingTeamOption[] {
-  return size === 10 ? namedTeams(teamNames) : (size === 20 ? groups20 : [group40]).map((team) => ({ key: team.key, name: groupNames[team.key] }))
+export function standingTeamOptions(size: RaidView, teamNames: Record<FixedTenManTeam, string>, groupNames: Record<FixedRaidGroup, string>, extra: ExtraTeam[] = []): StandingTeamOption[] {
+  return size === 10 ? namedTeams(teamNames, extra) : [
+    ...(size === 20 ? groups20 : [group40]).map((team) => ({ key: team.key, name: groupNames[team.key] })),
+    ...extra.filter((team) => team.size === size),
+  ]
 }
 
 export function standingAssignments(data: {
   assignments: Record<string, TenManTeam>
-  assignments20: Record<string, 'green' | 'pink'>
-  assignments40: Record<string, 'brown'>
+  assignments20: Record<string, RaidGroup>
+  assignments40: Record<string, RaidGroup>
 }, size: RaidView): Record<string, StandingTeam> {
   return size === 10 ? data.assignments : size === 20 ? data.assignments20 : data.assignments40
 }
 
-export const standingTeamSize = (team: StandingTeam): RaidView => team === 'brown' ? 40 : team === 'green' || team === 'pink' ? 20 : 10
+export const standingTeamSize = (team: StandingTeam): RaidView => team === 'brown' || team.startsWith('custom-40-') ? 40 : team === 'green' || team === 'pink' || team.startsWith('custom-20-') ? 20 : 10

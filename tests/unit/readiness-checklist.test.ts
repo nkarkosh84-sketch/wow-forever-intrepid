@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import { Timestamp } from 'firebase/firestore'
-import { emptyReadinessChecklist, isReadinessChecklist, normalizeReadiness, readinessChecks, readinessProgress } from '../../src/shared/members/readiness.ts'
-import { isRaidReady } from '../../functions/readiness.js'
+import { emptyReadinessChecklist, isReadinessChecklist, isTeamEligible, normalizeReadiness, readinessChecks, readinessProgress } from '../../src/shared/members/readiness.ts'
+import { isRaidReady, isTeamEligible as serverTeamEligible } from '../../functions/readiness.js'
 
+const { Timestamp: AdminTimestamp } = createRequire(new URL('../../functions/package.json', import.meta.url))('firebase-admin/firestore')
 const stamps = { updatedBy: 'invented-account', updatedAt: Timestamp.fromMillis(10) }
 const complete = () => Object.fromEntries(readinessChecks.map(({ key }) => [key, true]))
 
@@ -21,8 +23,11 @@ test('nine checks with three preparation checks and four acknowledgments; every 
     const record = { schemaVersion: 1, checklist, ready, ...stamps }
     assert.equal(normalizeReadiness('main', record)?.ready, ready)
     assert.equal(isRaidReady(record), ready)
+    assert.equal(isTeamEligible(normalizeReadiness('main', record) ?? undefined), checklist.level60)
+    assert.equal(serverTeamEligible({ ...record, updatedAt: AdminTimestamp.fromMillis(10) }), checklist.level60)
     assert.equal(normalizeReadiness('main', { ...record, ready: !ready }), null)
     assert.equal(isRaidReady({ ...record, ready: !ready }), false)
+    assert.equal(serverTeamEligible({ ...record, ready: !ready, updatedAt: AdminTimestamp.fromMillis(10) }), false)
   }
 })
 
@@ -31,6 +36,7 @@ test('legacy ready and not-ready flags have zero assumed progress and cannot qua
     const legacy = { ready, ...stamps }
     assert.deepEqual(normalizeReadiness('main', legacy), { id: 'main', ready: false, checklist: null, ...stamps })
     assert.equal(isRaidReady(legacy), false)
+    assert.equal(serverTeamEligible(legacy), false)
   }
   assert.equal(isRaidReady(undefined), false)
 })
@@ -46,13 +52,16 @@ test('malformed checklists, schema versions and stamps are rejected instead of b
     assert.equal(isReadinessChecklist(value), false)
     assert.equal(normalizeReadiness('main', { ...valid, checklist: value }), null)
     assert.equal(isRaidReady({ ...valid, checklist: value }), false)
+    assert.equal(serverTeamEligible({ ...valid, checklist: value, updatedAt: AdminTimestamp.fromMillis(10) }), false)
   }
   for (const schemaVersion of [undefined, 0, 2, '1']) {
     assert.equal(normalizeReadiness('main', { ...valid, schemaVersion }), null)
     assert.equal(isRaidReady({ ...valid, schemaVersion }), false)
+    assert.equal(serverTeamEligible({ ...valid, schemaVersion, updatedAt: AdminTimestamp.fromMillis(10) }), false)
   }
   for (const change of [{ ready: 'true' }, { updatedBy: '' }, { updatedAt: 10 }]) {
     assert.equal(normalizeReadiness('main', { ...valid, ...change }), null)
+    assert.equal(serverTeamEligible({ ...valid, updatedAt: AdminTimestamp.fromMillis(10), ...change }), false)
   }
 })
 

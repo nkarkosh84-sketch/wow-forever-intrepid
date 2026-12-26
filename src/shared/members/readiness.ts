@@ -32,6 +32,11 @@ export function readinessProgress(checklist: ReadinessChecklist) {
   return { completed, total, percent: Math.round(completed / total * 100), ready: completed === total }
 }
 
+export function isTeamEligible(entry: Pick<CharacterReadiness, 'ready' | 'checklist'> | undefined): boolean {
+  return !!entry?.checklist && isReadinessChecklist(entry.checklist)
+    && entry.ready === readinessProgress(entry.checklist).ready && entry.checklist.level60
+}
+
 export function normalizeReadiness(id: string, data: Record<string, unknown>): CharacterReadiness | null {
   if (typeof data.ready !== 'boolean' || typeof data.updatedBy !== 'string' || !data.updatedBy || !(data.updatedAt instanceof Timestamp)) return null
   if (data.schemaVersion === undefined && data.checklist === undefined) {

@@ -16,7 +16,7 @@ export function RosterTab({ ctx }: { ctx: TabContext }) {
   const { roster, assignments } = ctx.data
   const hideAlts = useHideAlts()
   const sort = useSortChoice()
-  const teams = namedTeams(ctx.data.settings.teamNames)
+  const teams = namedTeams(ctx.data.settings.teamNames, ctx.data.extraTeams)
   const raiderTypes = useRosterRaiderTypes(ctx.identity.uid)
   const rosterById = new Map(roster.map((player) => [player.id, player]))
   const typesByUid = new Map(raiderTypes.records.map((record) => [record.id, record.type]))

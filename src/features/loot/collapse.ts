@@ -28,8 +28,8 @@ export function withCollapsed(collapsed: readonly string[], keys: readonly strin
 
 /**
  * What the list is searched or filtered by, as one text, or '' when it is neither. While it is not '', every heading starts open, so every match
- * shows; what is closed during it lasts until it changes, and the saved choice comes back when it is cleared. Hide completed is a way of looking
- * at the list, not a search, so it keeps the saved choice.
+ * shows; what is closed during it lasts until it changes, and the saved choice comes back when it is cleared. Hide completed & unassigned is a
+ * way of looking at the list, not a search, so it keeps the saved choice.
  */
 export function collapseScope(query: string, filters: { encounter: string; player: string; slot: string }): string {
   const text = query.toLowerCase()

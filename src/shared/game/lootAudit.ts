@@ -14,9 +14,14 @@ export const awardCreateFields = ['priorityId', 'item', 'encounter', 'recipient'
 // A manual award (no priority, LOOT-002) lists every field it has when it is made, how it was decided included. The rules require the entry's `changed` list to be
 // exactly these, so this is not awardCreateFields with one more field: an award from a priority has a priority and a snapshot, and no `decision`.
 export const manualAwardCreateFields = ['item', 'encounter', 'recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo'] as const
+// An imported award (LOOT-005, docs/design/award-import.md) is a manual award that also says where it came from: the spreadsheet or the addon, the row's
+// source id (also the award's document id), the addon's revision and priority, who wrote the spreadsheet row, and the item's id. Its entry lists every
+// one of these it has, so the Log says it was imported. A row has at most 13 of them, inside the rules' cap of 20 per entry.
+export const importedAwardCreateFields = [...manualAwardCreateFields, 'sourceKind', 'sourceId', 'sourceRev', 'sourcePriority', 'recordedBy', 'itemId'] as const
 // The fields a leader can correct, remove or restore on an award (LOOT-004). The snapshot fields (the candidate order and council note at decision time),
-// the priority and the item are never changed: an award of the wrong item is removed and recorded again.
-export const awardEditFields = ['recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'status', 'removedReason'] as const
+// the priority and the item are never changed: an award of the wrong item is removed and recorded again. `sourceRev` (an addon award's revision) only
+// rises, when an import takes a later copy or keeps the app's version over it; the rules refuse anything else.
+export const awardEditFields = ['recipient', 'recipientId', 'awardedAt', 'awardNote', 'decision', 'phaseNo', 'status', 'removedReason', 'sourceRev'] as const
 
 type Values = Record<string, unknown>
 

@@ -5,6 +5,7 @@ import { makeWho } from '../../shared/game/candidates'
 import { currentPhaseNo, phaseName } from '../../shared/game/phases'
 import type { TabContext } from '../../shared/tabs/types'
 import { Modal } from '../../shared/ui/Modal'
+import { provenanceLine, saverName } from './provenance'
 import { ReceiptFixModal } from './ReceiptFixModal'
 import { awardState, howDecided, moreLabel, placeOf, RECENT_STEP, recentAwards, recentPage } from './recentAwards'
 import '../../shared/ui/spacing.css'
@@ -53,6 +54,7 @@ export function RecentAwardsModal({ close, live }: { close: () => void; live: Ta
             <span className="recent-award-line"><strong>{award.item || 'Unnamed item'}</strong><span className="recent-award-to">{name}{player?.className ? ` (${player.className})` : ''}</span>{state === 'corrected' && <span className="recent-tag" title="Changed since it was recorded. The Log says what it was.">Corrected</span>}{state === 'removed' && <span className="recent-tag recent-tag-removed">Removed</span>}</span>
             <small className="recent-award-facts">{facts}</small>
             {state === 'removed' && <small className="recent-award-reason">Reason: {award.removedReason || 'none given'}</small>}
+            {award.sourceKind && <small className="recent-award-facts">{provenanceLine(award, saverName(award.createdBy, live.identity, live.data.members))}</small>}
           </div>
           {canFix && state !== 'removed' && <button type="button" className="button button-secondary recent-fix" onClick={() => fix(award)} disabled={busy} title="Move it to someone else, or remove it if it was a mistake" aria-label={`Fix the award of ${award.item || 'this item'} to ${name}`}><Pencil size={13} /> Fix</button>}
         </li>

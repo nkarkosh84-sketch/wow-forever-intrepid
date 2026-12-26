@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import { saveGuildSettings, type CouncilStatus, type GuildSettings, type RaidGroup, type StatusTone, type TenManTeam } from '../../guildApi'
+import { useRef, useState, type FormEvent } from 'react'
+import { editRaidTeam, saveGuildSettings, type CouncilStatus, type GuildSettings, type FixedRaidGroup, type StatusTone, type FixedTenManTeam } from '../../guildApi'
 import { SETTINGS_LABEL_MAX, councilStatuses, defaultGuildSettings, statusTones } from '../../shared/game/settings'
 import { group40, groups20, tenManTeams } from '../../shared/game/teams'
 import type { TabContext } from '../../shared/tabs/types'
@@ -7,6 +7,7 @@ import { PhasesPanel } from './PhasesPanel'
 import { ZoneImagesPanel } from './ZoneImagesPanel'
 import { ZonesPanel } from './ZonesPanel'
 import { RaidAbsenceSync } from './RaidAbsenceSync'
+import { ExtraTeamsPanel } from './ExtraTeamsPanel'
 import '../../shared/ui/spacing.css'
 import './SettingsTab.css'
 
@@ -21,8 +22,8 @@ function trimmed(settings: GuildSettings): GuildSettings {
     nextPhase: settings.nextPhase.trim(),
     currentStatusLabel: settings.currentStatusLabel.trim(),
     nextStatusLabel: settings.nextStatusLabel.trim(),
-    teamNames: Object.fromEntries(tenManTeams.map((team) => [team.key, settings.teamNames[team.key].trim()])) as Record<TenManTeam, string>,
-    groupNames: Object.fromEntries(allGroups.map((group) => [group.key, settings.groupNames[group.key].trim()])) as Record<RaidGroup, string>,
+    teamNames: Object.fromEntries(tenManTeams.map((team) => [team.key, settings.teamNames[team.key].trim()])) as Record<FixedTenManTeam, string>,
+    groupNames: Object.fromEntries(allGroups.map((group) => [group.key, settings.groupNames[group.key].trim()])) as Record<FixedRaidGroup, string>,
   }
 }
 
@@ -33,28 +34,39 @@ function hasBlank(settings: GuildSettings) {
 export function SettingsTab({ ctx }: { ctx: TabContext }) {
   const saved = ctx.data.settings
   // Restart the draft from what is stored whenever the stored settings change (after a save, or an edit by another leader).
-  return <><SettingsForm key={JSON.stringify(saved)} saved={saved} ctx={ctx} /><PhasesPanel ctx={ctx} /><ZonesPanel ctx={ctx} /><ZoneImagesPanel ctx={ctx} /><RaidAbsenceSync ctx={ctx} /></>
+  return <><SettingsForm key={JSON.stringify(saved)} saved={saved} ctx={ctx} /><ExtraTeamsPanel ctx={ctx} /><PhasesPanel ctx={ctx} /><ZonesPanel ctx={ctx} /><ZoneImagesPanel ctx={ctx} /><RaidAbsenceSync ctx={ctx} /></>
 }
 
 function SettingsForm({ saved, ctx }: { saved: GuildSettings; ctx: TabContext }) {
   const { busy, setBusy, setMutationError, setNotice } = ctx.feedback
   const [draft, setDraft] = useState<GuildSettings>(saved)
+  const [extraNames, setExtraNames] = useState<Record<string, string>>({})
+  const saving = useRef(false)
+  const extraDrafts = ctx.data.extraTeams.map((team) => ({ ...team, name: (extraNames[team.key] ?? team.name).trim() }))
+  const changedTeams = extraDrafts.filter((team) => team.name !== ctx.data.extraTeams.find((savedTeam) => savedTeam.key === team.key)?.name)
+  const disabled = busy || ctx.identity.isPreviewing || !ctx.identity.canEditRoster
+  const teamsUnavailable = !ctx.data.raidPlanningLoaded || !!ctx.data.dataError
   const cleaned = trimmed(draft)
-  const blank = hasBlank(cleaned)
-  const changed = !sameSettings(cleaned, saved)
+  const blank = hasBlank(cleaned) || extraDrafts.some((team) => !team.name)
+  const generalChanged = !sameSettings(cleaned, saved)
+  const changed = generalChanged || changedTeams.length > 0
   const set = <K extends keyof GuildSettings>(key: K, value: GuildSettings[K]) => setDraft((current) => ({ ...current, [key]: value }))
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (blank) return
+    if (disabled || teamsUnavailable || blank || !changed || saving.current) return
+    saving.current = true
     setBusy(true)
+    setNotice('')
     try {
-      await saveGuildSettings(cleaned)
+      for (const team of changedTeams) await editRaidTeam(team.key, team.name, team.color)
+      if (generalChanged) await saveGuildSettings(cleaned)
       setMutationError('')
       setNotice('Settings saved.')
     } catch (error) {
-      setMutationError(error instanceof Error ? error.message : 'Could not save settings.')
+      setMutationError(`Could not save all settings. Some changes may already be saved; review the fields and retry. ${error instanceof Error ? error.message : 'Please try again.'}`)
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
@@ -70,6 +82,14 @@ function SettingsForm({ saved, ctx }: { saved: GuildSettings; ctx: TabContext })
   const teamField = (key: string, fallbackName: string, value: string, onChange: (value: string) => void) => (
     <label className="settings-field settings-team-field" key={key}><span className={`team-color-mark mark-${key}`} aria-hidden="true" /><input aria-label={`${fallbackName} team name`} value={value} maxLength={SETTINGS_LABEL_MAX} onChange={(event) => onChange(event.target.value)} disabled={busy} /></label>
   )
+  const extraTeams = (size: 10 | 20 | 40) => ctx.data.dataError
+    ? <p role="alert">Could not load additional raid teams: {ctx.data.dataError}</p>
+    : !ctx.data.raidPlanningLoaded
+    ? <p role="status">Loading additional raid teams...</p>
+    : ctx.data.extraTeams.filter((team) => team.size === size).map((team) => <label className="settings-field settings-team-field" key={team.key}>
+      <span className="team-color-mark" style={{ background: team.color }} aria-hidden="true" />
+      <input aria-label={`${team.name} team name`} value={extraNames[team.key] ?? team.name} maxLength={40} onChange={(event) => setExtraNames((current) => ({ ...current, [team.key]: event.target.value }))} disabled={disabled} />
+    </label>)
 
   return <form className="settings-form" onSubmit={save}>
     <section className="settings-section">
@@ -88,20 +108,23 @@ function SettingsForm({ saved, ctx }: { saved: GuildSettings; ctx: TabContext })
       <div className="settings-team-group">
         <h4>10-player teams</h4>
         <div className="settings-grid settings-grid-four">{tenManTeams.map((team) => teamField(team.key, defaultGuildSettings.teamNames[team.key], draft.teamNames[team.key], (value) => setDraft((current) => ({ ...current, teamNames: { ...current.teamNames, [team.key]: value } }))))}</div>
+        {extraTeams(10)}
       </div>
       <div className="settings-team-group">
         <h4>20-player teams</h4>
         <div className="settings-grid settings-grid-two">{groups20.map((group) => teamField(group.key, defaultGuildSettings.groupNames[group.key], draft.groupNames[group.key], (value) => setDraft((current) => ({ ...current, groupNames: { ...current.groupNames, [group.key]: value } }))))}</div>
+        {extraTeams(20)}
       </div>
       <div className="settings-team-group">
-        <h4>40-player team</h4>
+        <h4>40-player teams</h4>
         <div className="settings-grid settings-grid-two">{teamField(group40.key, defaultGuildSettings.groupNames[group40.key], draft.groupNames[group40.key], (value) => setDraft((current) => ({ ...current, groupNames: { ...current.groupNames, [group40.key]: value } })))}</div>
+        {extraTeams(40)}
       </div>
     </section>
     {blank && <p className="settings-error" role="alert">Every field needs a value.</p>}
     <div className="settings-actions">
-      <button type="button" className="button button-secondary" onClick={() => setDraft(saved)} disabled={busy || !changed}>Reset</button>
-      <button type="submit" className="button button-primary" disabled={busy || blank || !changed}>Save settings</button>
+      <button type="button" className="button button-secondary" onClick={() => { setDraft(saved); setExtraNames({}) }} disabled={disabled || !changed}>Reset</button>
+      <button type="submit" className="button button-primary" disabled={disabled || teamsUnavailable || blank || !changed}>Save settings</button>
     </div>
   </form>
 }

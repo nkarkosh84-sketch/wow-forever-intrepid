@@ -13,6 +13,7 @@ import {
   type PriorityRecord,
   type RaidRecord,
   type RaidZoneRecord,
+  type RaidGroup,
   type TeamAssignmentRecord,
 } from './guildApi'
 import type { GuildRole } from './security'
@@ -28,6 +29,7 @@ import { EMPTY_ZONE_ART, readZoneArt, type ZoneArt } from './shared/game/zoneArt
 import { normalizeAward, normalizeJoinRequest, normalizeLootTable, normalizeMember, normalizePlayer, normalizePriority, normalizeSettings } from './shared/lib/normalize'
 import type { CharacterRequest } from './shared/characters/requests'
 import { normalizeReadiness, type CharacterReadiness } from './shared/members/readiness'
+import { isRaidGroupKey, readExtraTeams, type ExtraTeam } from './shared/game/extraTeams'
 
 export function useGuildData(enabled: boolean, actualRole: GuildRole | null, actualUid: string) {
   const comments = useRosterComments(enabled, actualRole)
@@ -37,8 +39,11 @@ export function useGuildData(enabled: boolean, actualRole: GuildRole | null, act
   const [readinessError, setReadinessError] = useState('')
   const [leadershipLoaded, setLeadershipLoaded] = useState<string[]>([])
   const [assignments, setAssignments] = useState<Record<string, TeamAssignmentRecord['team']>>({})
-  const [assignments20, setAssignments20] = useState<Record<string, 'green' | 'pink'>>({})
-  const [assignments40, setAssignments40] = useState<Record<string, 'brown'>>({})
+  const [assignments20, setAssignments20] = useState<Record<string, RaidGroup>>({})
+  const [assignments40, setAssignments40] = useState<Record<string, RaidGroup>>({})
+  const [extraTeams, setExtraTeams] = useState<ExtraTeam[]>([])
+  const [extraTeamsLoaded, setExtraTeamsLoaded] = useState(false)
+  const [extraTeamsError, setExtraTeamsError] = useState('')
   const [priorities, setPriorities] = useState<PriorityRecord[]>([])
   const [awards, setAwards] = useState<AwardRecord[]>([])
   const [lootTables, setLootTables] = useState<LootTableDoc[]>([])
@@ -70,17 +75,27 @@ export function useGuildData(enabled: boolean, actualRole: GuildRole | null, act
       }, (error) => setReadinessError(error.message), normalizeReadiness, true),
       // Settings are cosmetic: if they cannot be read (rules not deployed yet), keep the defaults instead of showing an error.
       subscribeGuildCollection<GuildSettingsRecord>('settings', (records) => setSettings(resolveGuildSettings(records.find((record) => record.id === 'general'))), (error) => console.warn(`settings: ${error.message}`), normalizeSettings),
+      subscribeGuildCollection<{ id: string; teams: unknown }>('settings', (records) => {
+        const document = records.find((record) => record.id === 'extraTeams')
+        try {
+          setExtraTeams(document ? readExtraTeams(document.teams) : [])
+          setExtraTeamsError('')
+        } catch (error) {
+          setExtraTeamsError(error instanceof Error ? error.message : 'Could not read raid teams.')
+        }
+        setExtraTeamsLoaded(true)
+      }, (error) => setExtraTeamsError(error.message), (id, data) => ({ id, teams: data.teams })),
       subscribeGuildCollection<TeamAssignmentRecord>('teamAssignments', (records) => { setAssignments(Object.fromEntries(records.map(({ id, team }) => [id, team]))); setLeadershipLoaded((loaded) => [...new Set([...loaded, 'assignments'])]) }, onError),
-      subscribeGuildCollection<{ id: string; team: 'green' | 'pink' }>('teamAssignments20', (records, dropped) => {
+      subscribeGuildCollection<{ id: string; team: RaidGroup }>('teamAssignments20', (records, dropped) => {
         setAssignments20(Object.fromEntries(records.map(({ id, team }) => [id, team])))
         countUnreadable('teamAssignments20', dropped)
         setLeadershipLoaded((loaded) => [...new Set([...loaded, 'assignments20'])])
-      }, onError, (id, data) => data.team === 'green' || data.team === 'pink' ? { id, team: data.team } : null),
-      subscribeGuildCollection<{ id: string; team: 'brown' }>('teamAssignments40', (records, dropped) => {
+      }, onError, (id, data) => isRaidGroupKey(data.team, 20) ? { id, team: data.team } : null),
+      subscribeGuildCollection<{ id: string; team: RaidGroup }>('teamAssignments40', (records, dropped) => {
         setAssignments40(Object.fromEntries(records.map(({ id, team }) => [id, team])))
         countUnreadable('teamAssignments40', dropped)
         setLeadershipLoaded((loaded) => [...new Set([...loaded, 'assignments40'])])
-      }, onError, (id, data) => data.team === 'brown' ? { id, team: data.team } : null),
+      }, onError, (id, data) => isRaidGroupKey(data.team, 40) ? { id, team: data.team } : null),
       subscribeGuildCollection<PriorityRecord>('lootPriorities', (records, dropped) => { setPriorities(records); countUnreadable('lootPriorities', dropped) }, onError, normalizePriority),
       // The guild's own drop lists are an addition to the built-in ones: if they cannot be read (rules not deployed yet), the built-in lists still work.
       // The colors the guild chose for zones are one document of the settings collection; without it (or before the rules allow it) every zone has its default color.
@@ -114,6 +129,9 @@ export function useGuildData(enabled: boolean, actualRole: GuildRole | null, act
       setAssignments({})
       setAssignments20({})
       setAssignments40({})
+      setExtraTeams([])
+      setExtraTeamsLoaded(false)
+      setExtraTeamsError('')
       setPriorities([])
       setAwards([])
       setLootTables([])
@@ -149,12 +167,13 @@ export function useGuildData(enabled: boolean, actualRole: GuildRole | null, act
     readiness,
     readinessLoaded,
     readinessError,
-    leadershipLoaded: ['roster', 'raids', 'members', 'assignments', 'assignments20', 'assignments40'].every((name) => leadershipLoaded.includes(name)),
-    raidPlanningLoaded: ['roster', 'raids', 'assignments', 'assignments20', 'assignments40', 'afkEntries'].every((name) => leadershipLoaded.includes(name)),
+    leadershipLoaded: extraTeamsLoaded && ['roster', 'raids', 'members', 'assignments', 'assignments20', 'assignments40'].every((name) => leadershipLoaded.includes(name)),
+    raidPlanningLoaded: extraTeamsLoaded && ['roster', 'raids', 'assignments', 'assignments20', 'assignments40', 'afkEntries'].every((name) => leadershipLoaded.includes(name)),
     roster,
     assignments,
     assignments20,
     assignments40,
+    extraTeams,
     priorities: currentPriorities,
     allPriorities: visiblePriorities,
     hiddenPriorities,
@@ -173,7 +192,7 @@ export function useGuildData(enabled: boolean, actualRole: GuildRole | null, act
     characterRequests,
     characterRequestsLoaded,
     characterRequestsError,
-    dataError,
+    dataError: dataError || extraTeamsError,
     // Documents in roster, lootPriorities, awards (and members and joinRequests for a Guild Leader) that
     // could not be read and were skipped. Show it to leaders only.
     unreadable: Object.values(unreadableByCollection).reduce((total, count) => total + count, 0),

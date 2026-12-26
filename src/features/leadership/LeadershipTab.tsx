@@ -3,10 +3,9 @@ import { CalendarDays, ShieldCheck } from 'lucide-react'
 import { formatRaidTime, raidTimeOf, type RaidRecord } from '../../guildApi'
 import { subscribeRaidSignups, signupLabels, type RaidSignup } from '../../raidSignups'
 import { CharacterRequestsPanel } from '../../shared/characters/CharacterRequestsPanel'
-import { namedTeams, standingAssignments } from '../../shared/game/teams'
+import { namedTeams, standingAssignments, standingTeamOptions } from '../../shared/game/teams'
 import { RaidCoveragePanel } from '../../shared/raid-coverage/RaidCoveragePanel'
 import { RaidCoverageStrip } from '../../shared/raid-coverage/RaidCoverageStrip'
-import { coverageTargets } from '../../shared/raid-coverage/teamSelection'
 import type { TabContext } from '../../shared/tabs/types'
 import { ClassAvatar } from '../../shared/ui/ClassAvatar'
 import { classAccent } from '../../shared/game/classes'
@@ -35,16 +34,16 @@ function RaidResponses({ raid, ctx }: { raid: RaidRecord; ctx: TabContext }) {
       <span><strong>{overview.eligible.length}</strong> Active linked invitees</span>
       <span><strong>{overview.warnings.length}</strong> Response character warnings</span>
     </div>
-    <p>Invite members with a ready main, regardless of team assignment. New invitees are added until start; existing invitations remain if readiness is removed. Ready alts alone do not qualify an invitation. A response is not proof of attendance.</p>
+    <p>Active linked members are invited if their main is raid ready or one of their characters is on a standing or scheduled team for a size used by this raid. Invitations remain if readiness or team assignments change. A response is not proof of attendance.</p>
     <ul className="leadership-accounts">{overview.missing.map(({ member, main, ready }) => <li key={member.id}>
       {main && <span className={classAccent(main.className)}><ClassAvatar player={main} /><strong>{main.name}</strong></span>}
       <small>{ready.length ? `Ready characters: ${ready.map((character) => character.name).join(', ')}` : 'No ready characters'}</small>
-      {!ready.some((character) => character.id === main?.id) && <small><strong>Main not ready:</strong> invitation retained for review.</small>}
+      {!ready.some((character) => character.id === main?.id) && <small><strong>Main not ready:</strong> review readiness.</small>}
     </li>)}</ul>
-    {!overview.missing.length && <p>{overview.eligible.length ? 'All active linked invitees have a saved response.' : 'No active linked invitees yet. Mark mains raid ready to include their accounts.'}</p>}
+    {!overview.missing.length && <p>{overview.eligible.length ? 'All active linked invitees have a saved response.' : 'No active linked invitees yet. Complete a main checklist or assign a character to a matching team.'}</p>}
     <details><summary>Setup: {overview.notInvited.length} linked accounts not invited; {overview.unlinked.length} unlinked accounts</summary>
       <p>Excluded from missing-response checks. {overview.removed} removed/inactive accounts are also excluded.</p>
-      <ul>{overview.notInvited.map(({ member, main }) => <li key={member.id}>{main?.name}: not yet invited; a ready main is required</li>)}{overview.unlinked.map(({ member }) => <li key={member.id}>{member.displayName || 'Guild member'}: missing or inconsistent character link</li>)}</ul>
+      <ul>{overview.notInvited.map(({ member, main }) => <li key={member.id}>{main?.name}: not yet invited; a ready main or matching team is needed</li>)}{overview.unlinked.map(({ member }) => <li key={member.id}>{member.displayName || 'Guild member'}: missing or inconsistent character link</li>)}</ul>
       <button className="button button-secondary" onClick={() => ctx.navigate('roster')}>Manage character readiness</button>{' '}
       <button className="button button-secondary" onClick={() => ctx.navigate('access')}>Member access</button>
     </details>
@@ -63,7 +62,7 @@ function LeadershipOverview({ ctx }: { ctx: TabContext }) {
   }, [])
   const raids = upcomingLeadershipRaids(ctx.data.raids, now)
   const raid = raids.find((record) => record.id === selectedId) ?? raids[0]
-  const teams = namedTeams(ctx.data.settings.teamNames)
+  const teams = namedTeams(ctx.data.settings.teamNames, ctx.data.extraTeams)
   const sizes = raid ? [...new Set(raid.zones?.length ? raid.zones.map((zone) => zone.size) : [raid.size])] : []
   const coverageSize = sizes.includes(ctx.shell.raidView) ? ctx.shell.raidView : sizes[0]
   if (ctx.data.dataError || ctx.data.readinessError) return <p role="alert">Leadership data could not be loaded: {ctx.data.dataError || ctx.data.readinessError} Reload to retry; counts are unavailable.</p>
@@ -84,8 +83,8 @@ function LeadershipOverview({ ctx }: { ctx: TabContext }) {
       <p>Current assigned teams only, not sign-up-adjusted coverage, attendance or a starting snapshot. Game data is provisional; unknown effects are not confirmed coverage.</p>
       {!raid && <p>Select an upcoming raid to see its team sizes.</p>}
       {coverageSize !== undefined && [coverageSize].map((size) => <section key={size} aria-label={`${size}-player team coverage`}>
-        {coverageTargets(size, teams, ctx.data.settings.groupNames).map((target) => <div key={target.key}><h4>{target.name}</h4><RaidCoverageStrip parts={target.parts} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} /></div>)}
-        <RaidCoveragePanel view={size} teams={teams} groupNames={ctx.data.settings.groupNames} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} />
+        {standingTeamOptions(size, ctx.data.settings.teamNames, ctx.data.settings.groupNames, ctx.data.extraTeams).map((target) => <div key={target.key}><h4>{target.name}</h4><RaidCoverageStrip parts={[target.key]} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} /></div>)}
+        <RaidCoveragePanel view={size} teams={teams} groupNames={ctx.data.settings.groupNames} targets={standingTeamOptions(size, ctx.data.settings.teamNames, ctx.data.settings.groupNames, ctx.data.extraTeams).map((team) => ({ ...team, parts: [team.key] }))} players={ctx.data.roster} assignments={standingAssignments(ctx.data, size)} />
         <button className="button button-secondary" onClick={() => { ctx.shell.setRaidView(size); ctx.navigate('teams') }}>Open {size}-player coverage details</button>
       </section>)}
     </section>

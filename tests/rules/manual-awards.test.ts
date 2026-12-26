@@ -54,14 +54,19 @@ for (const who of RAID_STAFF as readonly Staff[]) {
   })
 }
 
-// match /awards/{awardId}: create, for everyone who is not a Guild or Raid Leader of this guild
+// match /awards/{awardId} and /auditLog/{entryId}: create, for everyone who is not a Guild or Raid Leader of this guild
 describe('nobody else can record a manual award', () => {
   for (const who of PERSONAS.filter((persona) => !RAID_STAFF.includes(persona))) {
-    test(`${LABEL[who]} is refused`, async () => {
-      // The entry is written as a leader would, so the refusal comes from the award rule, not from a wrong entry.
+    test(`${LABEL[who]} is refused a batch signed as the Raid Leader`, async () => {
+      // createdBy and the entry's author are the Raid Leader's, so these are refused before the role is looked at.
       await expectDenied(createManualAward(dbFor(who), 'raidLeader'))
     })
   }
+  test('a Member is refused a batch signed as themself', async () => {
+    // createdBy, by and byName are the Member's, so only canManageRaid on the award and on its entry refuses it.
+    await expectDenied(createManualAward(dbFor('member'), 'member'))
+    assert.equal(await stored(`awards/${MANUAL}`), undefined)
+  })
 })
 
 // The audit entry is what makes the award real: each needs the other, and the entry has to say what happened.

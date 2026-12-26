@@ -39,3 +39,31 @@
 :root[data-theme='dark'] .teams-conflict-description {
   color: #b9c5d2;
 }
+
+.readiness-warning-button, .scheduled-warning-button.readiness-warning-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #a36a00;
+  border-radius: 4px;
+  background: #fff3c4;
+  color: #704900;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.readiness-warning-button:focus-visible { outline: 2px solid #a36a00; outline-offset: 2px; }
+.readiness-warning-button:hover, .scheduled-warning-button.readiness-warning-button:hover { background: #ffe797; }
+:root[data-theme='dark'] .readiness-warning-button,
+:root[data-theme='dark'] .scheduled-warning-button.readiness-warning-button { border-color: #e8bb56; background: #493700; color: #ffe08a; }
+:root[data-theme='dark'] .scheduled-warning-button.readiness-warning-button:hover,
+:root[data-theme='dark'] .readiness-warning-button:hover { background: #624900; }
+
+.raid-team-view:not(.scheduled-workbench) .team-member-info:has(.readiness-warning-button),
+.raid-team-view:not(.scheduled-workbench) .roster-pool-member-info:has(.readiness-warning-button) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 5px; }
+.raid-team-view:not(.scheduled-workbench) :is(.team-member-info, .roster-pool-member-info) > .readiness-warning-button { grid-column: 2; grid-row: 1 / 3; }

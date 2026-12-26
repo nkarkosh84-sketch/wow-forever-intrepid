@@ -4,11 +4,13 @@ import type { PlayerRecord } from '../../src/shared/game/players.ts'
 import type { RaidSignup } from '../../src/raidSignups.ts'
 import { characterAccount, lineupWarnings, placementWarnings, readScheduledRoster, scheduledAvailableCharacters, scheduledCandidates, scheduledResponseCounts, scheduledResponseSummary, scheduledRosterGroups } from '../../src/shared/raids/planning.ts'
 import { responseOverview } from '../../src/features/leadership/overview.ts'
+import { emptyReadinessChecklist } from '../../src/shared/members/readiness.ts'
 
 const main: PlayerRecord = { id: 'main', name: 'Aldric', linkedUid: 'account', className: 'Warrior', specialization: 'Arms', role: 'Melee' }
 const alt: PlayerRecord = { id: 'alt', name: 'Elowen', mainId: 'main', className: 'Druid', specialization: 'Restoration', role: 'Healer' }
 const roster = [main, alt]
-const ready = roster.map((entry) => ({ id: entry.id, ready: true }))
+const checklist = { ...emptyReadinessChecklist(), level60: true, raidRequirements: true, gear: true, professions: true, talentsAndAbilities: true, enchants: true, rotation: true, consumables: true, raidKnowledge: true }
+const ready = roster.map((entry) => ({ id: entry.id, ready: true, checklist }))
 const state = () => ({
   schemaVersion: 1, revision: 1, invitations: [{ uid: 'account', mainId: 'main' }],
   lineups: [
@@ -42,14 +44,40 @@ describe('scheduled roster parsing', () => {
     missing.lineups[0].teams.pop()
     assert.equal(readScheduledRoster(missing), null)
   })
+  test('preserves overflow memberships separately from active placements', () => {
+    const plan = state()
+    plan.lineups[0].teams[0].overflowCharacterIds = ['alt', 'reserve']
+    const parsed = readScheduledRoster(plan)
+    assert.deepEqual(parsed?.lineups[0].teams[0].overflowCharacterIds, ['alt', 'reserve'])
+    const duplicate = state()
+    duplicate.lineups[0].teams[0].characterIds = ['main']
+    duplicate.lineups[0].teams[0].overflowCharacterIds = ['main', 'reserve']
+    const recovered = readScheduledRoster(duplicate)
+    assert.deepEqual(recovered?.lineups[0].teams[0].characterIds, ['main'])
+    assert.deepEqual(recovered?.lineups[0].teams[0].overflowCharacterIds, ['reserve'])
+  })
+  test('accepts additional uniquely keyed teams and preserves their saved colors', () => {
+    const plan = state()
+    const team = { key: `custom-10-${'a'.repeat(32)}`, name: 'Fifth team', color: '#123456', characterIds: [] }
+    plan.lineups[0].teams.push(team)
+    assert.deepEqual(readScheduledRoster(plan)?.lineups[0].teams.at(-1), team)
+    plan.lineups[0].teams.push(team)
+    assert.equal(readScheduledRoster(plan), null)
+  })
 })
 
 describe('character choices and warnings', () => {
   test('ready main before response; only selected character after response', () => {
     assert.deepEqual(scheduledCandidates(roster, ready, []).map((entry) => entry.id), ['main'])
     assert.deepEqual(scheduledCandidates(roster, ready, [{ id: 'account', characterId: 'alt', status: 'bench', benchKind: 'self' }]).map((entry) => entry.id), ['alt'])
-    assert.deepEqual(scheduledCandidates(roster, [{ id: 'alt', ready: true }], []), [])
+    assert.deepEqual(scheduledCandidates(roster, [ready[1]], []), [])
     assert.deepEqual(scheduledCandidates(roster, [], [{ id: 'account', characterId: 'alt', status: 'accept' }]), [])
+  })
+  test('level-60 selected characters are eligible before the full checklist is complete', () => {
+    const partial = { id: 'alt', ready: false, checklist: { ...emptyReadinessChecklist(), level60: true } }
+    assert.deepEqual(scheduledCandidates(roster, [partial], [{ id: 'account', characterId: 'alt', status: 'accept' }]).map((entry) => entry.id), ['alt'])
+    assert(placementWarnings('alt', roster, [partial], [], [], '').includes('Character has not completed all raid readiness checkpoints'))
+    assert.deepEqual(scheduledCandidates(roster, [{ ...partial, checklist: { ...partial.checklist, level60: false } }], [{ id: 'account', characterId: 'alt', status: 'accept' }]), [])
   })
   test('foreign and nested links are not choices', () => {
     assert.equal(characterAccount('alt', [main, { ...alt, linkedUid: 'other' }]), undefined)
@@ -57,7 +85,7 @@ describe('character choices and warnings', () => {
     assert.deepEqual(scheduledCandidates([{ ...main, linkedUid: undefined }, alt], ready, []), [])
   })
   test('mismatch, unready main, unready selected character and inclusive unavailability warn', () => {
-    const notes = placementWarnings('main', roster, [{ id: 'alt', ready: true }], [{ id: 'account', characterId: 'alt', status: 'accept' }], [{ userId: 'account', startDate: '2090-01-01', endDate: '2090-01-02' }], '2090-01-02')
+    const notes = placementWarnings('main', roster, [ready[1]], [{ id: 'account', characterId: 'alt', status: 'accept' }], [{ userId: 'account', startDate: '2090-01-01', endDate: '2090-01-02' }], '2090-01-02')
     assert.equal(notes.length, 4)
     assert(notes.some((note) => note.includes('Signed up as Elowen')))
     assert(notes.includes('Absent or unavailable'))
@@ -166,6 +194,12 @@ describe('scheduled roster display groups', () => {
     assert.deepEqual(groups[0].characterIds, ['main', 'alt', 'missing'])
     assert.deepEqual(groups.at(-1)!.characterIds, [])
     assert.deepEqual(lineup.teams[0].characterIds, ['main', 'missing', 'alt'])
+  })
+  test('an alt without a standing team appears under the main team without becoming standing assigned', () => {
+    const lineup = readScheduledRoster(state())!.lineups[0]
+    const groups = scheduledRosterGroups(lineup, state().invitations, roster, [{ id: 'account', characterId: 'alt', status: 'accept' }])
+    assert.deepEqual(groups[0].characterIds, ['main', 'alt'])
+    assert.deepEqual(groups.at(-1)!.characterIds, [])
   })
   test('unassigned invitees show their selected alt, or their current main before a response', () => {
     const lineup = readScheduledRoster(state())!.lineups[1]
