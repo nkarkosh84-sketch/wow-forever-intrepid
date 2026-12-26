@@ -861,6 +861,7 @@ function CouncilSession.new(context)
     local quick = quickSession()
     if not quick then return nil end
     if quick.choice == "practice" and not solo then return nil end
+    if quick.choice == "night" and filing.synced then return nil end -- (kept for the raids this player pastes)
     if quick.choice == "night" and not (filing.raid or (solo and filing.loaded and not filing.ask)) then return nil end
     return quick
   end
@@ -1510,7 +1511,7 @@ function CouncilSession.new(context)
       -- (label: the name Custom gave the session, for "date"; quick: the state of the box Quick Session Mode, nil without one)
       choose = function(choice, label, quick) self.start(argument, choice, filing.night or false, label, quick) end,
     }
-    trace("ask", nil, solo and "solo" or (filing.loaded and "old" or "none"))
+    trace("ask", nil, solo and "solo" or (not filing.loaded and "none" or filing.old and "old" or "synced"))
     if request.question and self.hooks.onFilingChoice and pcall(self.hooks.onFilingChoice, request) then return end
     local seconds = string.match(beforeLabel(argument), "%d+")
     local typed = "/im session start" .. (seconds and (" " .. seconds) or "")
@@ -1519,7 +1520,9 @@ function CouncilSession.new(context)
         .. ((filing.raid or (filing.loaded and not filing.ask)) and (typed .. " raid to log the awards under the night loaded, ") or "")
         .. typed .. " custom <name> to log them under a name (no raid).")
     end
-    local why = filing.loaded and ("the night loaded was copied from the Raid Desk " .. ns.Night.ago(filing.age or 0)) or "no night is loaded"
+    local why = not filing.loaded and "no night is loaded"
+      or filing.synced and not filing.old and "the raid loaded came with another officer's copy"
+      or "the night loaded was copied from the Raid Desk " .. ns.Night.ago(filing.age or 0)
     say(why .. ", so nothing has started. Type " .. (filing.raid and (typed .. " raid to file the awards under its raid, ") or "")
       .. typed .. " custom <name> to file them under a name (no raid), or import a new night first (/im import).")
   end
@@ -1584,6 +1587,7 @@ function CouncilSession.new(context)
       end
       local okFiled, made = pcall(context.exchange.fileUnder, choice or "night", choice == "date" and label or nil)
       if okFiled and type(made) == "table" then filed = made end
+      if choice == "night" and context.exchange.chooseRaid then pcall(context.exchange.chooseRaid) end
     end
     local started, why = session.start(seconds)
     if not started then return say(why) end
@@ -1923,6 +1927,7 @@ function CouncilSession.new(context)
     if not ex or (choice ~= "night" and choice ~= "date") then return 0 end
     local okFiled, filed = pcall(ex.fileUnder, choice, label)
     if not okFiled or type(filed) ~= "table" then return 0 end
+    if choice == "night" and ex.chooseRaid then pcall(ex.chooseRaid) end
     local ok, count = pcall(ex.logPractice, sessionId, filed)
     if not ok then
       exchangeFailed(count)

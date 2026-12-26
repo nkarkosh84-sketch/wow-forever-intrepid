@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The priority sync keeps your raid, and is right about which copy is newer** (build 0.0.50, ADDON-004 as proposed; found in review on 2026-12-26). 0.0.47 to 0.0.49 are test builds of ADDON-004's second part and are not in this change. No new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).
+  - **A copy that comes in from another officer no longer changes the raid your sessions are filed under.** Before, with two raid teams, your awards could go under the other team's raid without a word. The raid you pasted stays for 18 hours; the priorities are still the newer ones, and the chat says "Your raid stays Team One Raid."
+  - **When you pasted no raid, Start asks** before it files under one that came with another officer's copy, once: "This raid came with another officer's copy." Quick Session Mode does not answer that question for you.
+  - **A copy that waited for your loot session to end is dropped** when you pasted a newer one meanwhile. Before, it went over yours.
+  - **A copy made on a computer whose clock is ahead is not passed on or taken** (more than 5 minutes past the game's time). Before, it beat every correct copy until its time came. The import window and `/im sync` say to set the clock and copy again.
+  - Not tried in the game yet.
+
 - **Received dates and who is next** (build 0.0.46, ADDON-004 as proposed; the loot owner's decisions 1a and 2a of 2026-11-30). Only the Priorities tab and the import changed; no new files, so `/reload` is enough after 0.0.41 or later (coming from 0.0.40 or earlier, restart the game: 0.0.41 added files).
   - **Each line on the right has its tag, as on the Raid Desk:** a player who received the item shows **RECEIVED**, a finished note **DONE**, and the next in line **TOP PICK** when it is the first line, else **NEXT UP**, in gold with its number (an open note next is always NEXT UP). They replace "(received)" and "(done)".
   - **RECEIVED has the date** ("RECEIVED Nov 28", with the year when it is not this year: "RECEIVED Nov 28, 2025"). The date is the addon's own: the Raid Desk's list shows RECEIVED without one (it shows an award's date in Fix receipt and in the leaders' "Last awarded").

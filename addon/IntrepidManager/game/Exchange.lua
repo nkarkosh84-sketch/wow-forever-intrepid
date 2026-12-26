@@ -174,7 +174,21 @@ function Exchange.partsText(parts)
   return parts.before .. (parts.name and pipes(parts.name) or "") .. parts.after
 end
 
--- What Start asks when no night is loaded or the one loaded is old (`filing` is what exchange.filing() said, `now` the server time):
+-- When the copy was made that a session's filing comes from: a raid kept over a copy that came by the priority sync is as old as the
+-- copy it came with (core/Night.merge).
+function Exchange.raidCopied(night)
+  return type(night.raid) == "table" and night.raidAt or night.at
+end
+
+-- A raid in words: its name as the game shows it, else its day.
+function Exchange.raidText(raid)
+  if type(raid.name) == "string" and string.match(raid.name, "[^ ]") then return pipes(raid.name) end
+  return "the raid of " .. (Exchange.dayText(raid.date) or tostring(raid.date or "?"))
+end
+
+local SYNCED = "This raid came with another officer's copy."
+
+-- What Start asks when no night is loaded, the one loaded is old or its raid came by the priority sync (`filing` is what exchange.filing() said, `now` the server time):
 -- the model of the small dialog (ui/Confirm's choice), { title, warnings, lines, choices = { { id, label } or { id, before, name,
 -- after }, ... } }. The choices: "night" (file under the night's raid, only when it has one), "import" (open the import window; the
 -- session does not start) and "date" (Custom: no raid, under a name that starts as the date). Cancel is the dialog's own.
@@ -182,6 +196,8 @@ function Exchange.filingQuestion(filing, now)
   local warning
   if not filing.loaded then
     warning = "No night is loaded."
+  elseif filing.synced and not filing.old then
+    warning = SYNCED
   else
     warning = "The night loaded was copied " .. ns.Night.ago(math.max(0, (now or 0) - (filing.copied or 0))) .. "."
   end
@@ -212,6 +228,8 @@ function Exchange.logQuestion(filing, now)
     warnings[1] = "No night is loaded."
   elseif filing.old then
     warnings[1] = "The night loaded was copied " .. ns.Night.ago(math.max(0, (now or 0) - (filing.copied or 0))) .. "."
+  elseif filing.synced then
+    warnings[1] = SYNCED
   end
   local raid = filing.raid
   if raid then
@@ -303,8 +321,8 @@ function Exchange.new(context)
   function self.night() return db.night end
 
   -- Keep the night that ns.Night.read accepted (its roster, priorities and so on, as the rows that passed). A string that did not read
-  -- changes nothing. Returns { ok, message } for the import window.
-  function self.importNight(result)
+  -- changes nothing. `synced`: it came by the priority sync, not from this player (Night.merge). Returns { ok, message }.
+  function self.importNight(result, synced)
     if context.sessionOpen and context.sessionOpen() then
       return { ok = false, message = "Finish or cancel the open session first." }
     end
@@ -314,9 +332,13 @@ function Exchange.new(context)
     local at = now()
     local held = db.night
     local info = Night.summary(result, at, nil, held)
-    db.night = Night.merge(held, result, at)
+    db.night = Night.merge(held, result, at, synced)
     indexNight()
-    return { ok = true, message = "Imported. " .. info.text }
+    local raid, kept = db.night.raid, ""
+    if type(raid) == "table" and (result.raid or {}).id ~= raid.id then
+      kept = " Your raid stays " .. (Exchange.raidText(raid)) .. "."
+    end
+    return { ok = true, message = "Imported. " .. info.text .. kept }
   end
 
   -- The sentence about the night the addon has now, or nil.
@@ -332,16 +354,19 @@ function Exchange.new(context)
   ---------------------------------------------------------------------------------------------------------------
 
   -- What a session started now would be filed under: { loaded = false, ask = true } with no night, else { loaded = true, night,
-  -- copied, age (seconds since), phase, raid = { id, name, date } or nil, old (copied more than Night.OLD_AFTER ago), ask }. ask:
+  -- copied, age (seconds since), phase, raid = { id, name, date } or nil, old (copied more than Night.OLD_AFTER ago), synced (the
+  -- raid came by the priority sync and the player has not chosen it, else nil), ask }. ask (old or synced):
   -- Start asks first.
   function self.filing()
     local night = db.night
     if not night then return { loaded = false, ask = true } end
-    local age = type(night.at) == "number" and math.max(0, now() - night.at) or nil
+    local copied = Exchange.raidCopied(night)
+    local age = type(copied) == "number" and math.max(0, now() - copied) or nil
     local old = age == nil or age > Night.OLD_AFTER
     local raid = night.raid
+    local synced = night.raidSynced and type(raid) == "table" or nil
     return {
-      loaded = true, night = night.id, copied = night.at, age = age, phase = night.phase, old = old, ask = old,
+      loaded = true, night = night.id, copied = copied, age = age, phase = night.phase, old = old, synced = synced, ask = old or synced or false,
       raid = type(raid) == "table" and { id = raid.id, name = raid.name, date = raid.date } or nil,
     }
   end
@@ -355,7 +380,7 @@ function Exchange.new(context)
     if choice == "date" then return { how = "date", why = "chosen", label = label } end
     local raid = type(night.raid) == "table" and night.raid or nil
     return {
-      how = "night", night = night.id, copied = night.at, phase = night.phase,
+      how = "night", night = night.id, copied = Exchange.raidCopied(night), phase = night.phase,
       raid = raid and raid.id or nil, name = raid and raid.name or nil, date = raid and raid.date or nil, label = label,
     }
   end
@@ -365,6 +390,9 @@ function Exchange.new(context)
     local t = ns.History.parseDate(dateOf(now()))
     return t and ns.History.shortDayText(t) or dateOf(now())
   end
+
+  -- The player chose the night's raid at Start or Log it: a raid that came by the priority sync is not asked about again.
+  function self.chooseRaid() Night.chooseRaid(db.night) end
 
   -- The line of the Loot session tab (Exchange.filedParts) for `filed`, a session's choice (before the start: fileUnder("night"),
   -- what a session started now would be filed under unless the loot master chose otherwise).

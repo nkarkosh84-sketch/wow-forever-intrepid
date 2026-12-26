@@ -39,6 +39,7 @@ local MAX_LINES = 60
 local ZONE_NAME = 80 -- code points of a zone's name (draft 7: the Raid Desk keeps at most 80)
 local OLD_AFTER = 18 * 3600 -- seconds (spec section 4)
 Night.OLD_AFTER = OLD_AFTER
+local AHEAD = 5 * 60 -- seconds a copy's time may be ahead of the server's
 
 -- Top-level fields: a wrong one means nothing in the string can be trusted. Returns what is wrong, or nil.
 local function headerProblem(m)
@@ -458,9 +459,27 @@ local function mergeZones(held, result, priorities, bosses)
 end
 
 -- The night to keep after Import (the shape of db.night), and Night.diff's answer (nil when the copy replaced the night).
-function Night.merge(held, result, importedAt)
+--
+-- The raid is the one sessions are filed under (game/Exchange), so a copy that came by the priority sync (`synced`) does not take it
+-- from the player: a raid of the same phase the player pasted, or chose at Start, stays while its copy is at most Night.OLD_AFTER
+-- old (`raidAt`, when that copy was made), and so does the paste's choice of no raid, and any raid when the copy names none. What
+-- does come in this way is marked `raidSynced`: Start asks before it files under such a raid (Night.chooseRaid clears the mark).
+function Night.merge(held, result, importedAt, synced)
   local m = result.model
   local d = Night.diff(held, result)
+  local raid, raidAt, raidSynced = result.raid, nil, nil
+  if synced then
+    local mine = d and type(held.raid) == "table" and held.raid or nil
+    local since = d and (held.raidAt or held.at) or nil
+    local fresh = type(since) == "number" and importedAt - since <= OLD_AFTER
+    if mine and raid and mine.id == raid.id then
+      raidSynced = held.raidSynced
+    elseif d and fresh and (raid == nil or not held.raidSynced) then
+      raid, raidAt, raidSynced = mine, since, held.raidSynced
+    else
+      raidSynced = true
+    end
+  end
   local priorities, bosses, npcs, removed = Json.list(), Json.list(), {}, {}
   for _, p in ipairs(result.priorities) do
     p.from = m.at
@@ -488,10 +507,21 @@ function Night.merge(held, result, importedAt)
   end
   for _, p in ipairs(priorities) do removed[p.id] = nil end
   return {
-    id = m.id, at = m.at, by = m.by, phase = m.phase, scope = m.scope, raid = result.raid, known = result.known,
-    roster = result.roster, bosses = bosses, zones = mergeZones(d and held or nil, result, priorities, bosses),
+    id = m.id, at = m.at, by = m.by, phase = m.phase, scope = m.scope, raid = raid, raidAt = raidAt, raidSynced = raidSynced,
+    known = result.known, roster = result.roster, bosses = bosses, zones = mergeZones(d and held or nil, result, priorities, bosses),
     priorities = priorities, removed = removed, skipped = #result.skipped, importedAt = importedAt,
   }, d
+end
+
+-- The player chose to file under the night's raid (at Start or Log it): a raid that came by the sync is theirs from now on.
+function Night.chooseRaid(night)
+  if type(night) == "table" then night.raidSynced = nil end
+end
+
+-- Whether a copy made at `at` (the clock of the computer that made it) is dated in the future at server time `now`. A few minutes are
+-- let pass. Such a copy would count as newer than every copy made until then, so the priority sync does not pass it on or take it.
+function Night.ahead(at, now)
+  return type(at) == "number" and type(now) == "number" and at > now + AHEAD
 end
 
 -- The zone names (draft 7) of a night a build before 0.0.44 imported: its merge kept no `zones`, but the copy's text the night keeps
@@ -672,6 +702,10 @@ function Night.summary(result, now, today, held)
   if age > OLD_AFTER then
     info.old = true
     info.warnings[#info.warnings + 1] = "This string was copied more than 18 hours ago."
+  end
+  if Night.ahead(m.at, now) then
+    info.ahead = true
+    info.warnings[#info.warnings + 1] = "The clock of the computer that made this copy is ahead, so the addon does not pass it on. Set the clock and copy again."
   end
   for _, warning in ipairs(info.warnings) do sentences[#sentences + 1] = warning end
 

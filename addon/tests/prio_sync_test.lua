@@ -42,7 +42,7 @@ local function guild(options)
       held = function()
         local night = mine.db.night
         if not night then return nil end
-        return { id = night.id, at = night.at, text = night.text }
+        return { id = night.id, at = night.at, text = night.text, importedAt = night.importedAt }
       end,
       officer = function(who)
         if OFFICERS[who] then return true end
@@ -51,7 +51,7 @@ local function guild(options)
       end,
       import = function(text, result)
         if mine.open then return { ok = false, message = "Finish or cancel the open session first." } end
-        mine.db.night = ns.Night.merge(mine.db.night, result, 0)
+        mine.db.night = ns.Night.merge(mine.db.night, result, game.clock, true)
         mine.db.night.text = text
         mine.imports = mine.imports + 1
         return { ok = true, message = "Imported." }
@@ -64,7 +64,7 @@ local function guild(options)
   function scene.paste(mine, text)
     local result = mine.ns.Night.read(text == options.big and SMALL or text)
     assert(result.ok, "the fixture reads")
-    mine.db.night = mine.ns.Night.merge(mine.db.night, result, 0)
+    mine.db.night = mine.ns.Night.merge(mine.db.night, result, mine.game.clock)
     mine.db.night.text = text
     mine.sync.imported()
   end
@@ -317,7 +317,7 @@ test("a part from someone not asked, or of another copy, changes nothing on the 
 end)
 
 -- A night with no text to pass on, as an addon before 0.0.41 kept it: the merged night of night-small, without `text`.
-local function oldNight(ns) return { night = ns.Night.merge(nil, ns.Night.read(SMALL), 0) } end
+local function oldNight(ns) return { night = ns.Night.merge(nil, ns.Night.read(SMALL), 1796866200) } end
 
 -- A long copy (a night of about 100 items is 31 KB, docs/spec/exchange-v0.md): it reads as night-small. 156 parts.
 local BIG = SMALL .. string.rep("z", 31200 - #SMALL)
@@ -507,4 +507,77 @@ test("a guildmate who says they hold the copy now leaves the officer's queue", f
   -- Tobin got the copy from another officer meanwhile, and says so
   jorren.sync.onMessage("IMPrio1", "H~1~" .. SMALL_ID .. "~" .. string.format("%.0f", jorren.db.night.at), "GUILD", "Tobin Ashvale")
   eq(jorren.sync.status(0)[3], "Sending your copy to 1 guildmate.")
+end)
+
+-- Copies made at a time and for a raid of the test's choice, from the fixture night-small --------------------------------------
+local function copyOf(mine, id, at, raid)
+  local Night = mine.ns.Night
+  local result = Night.read(SMALL)
+  result.model.id, result.model.at, result.raid = id, math.floor(at), raid
+  return Night.write(result)
+end
+local TEAM_ONE = { id = "raid-one", date = "2026-12-09", name = "Team One Test", size = 20 }
+local TEAM_TWO = { id = "raid-two", date = "2026-12-10", name = "Team Two Test", size = 20 }
+
+test("a copy that waited for the loot session is dropped when the player pasted a newer one meanwhile", function()
+  local scene = guild()
+  local jorren, bram = scene.add("Jorren Ashvale"), scene.add("Bram Tollet")
+  scene.world.advance(70)
+  local start = jorren.game.clock
+  jorren.open = true
+  scene.paste(bram, copyOf(bram, "n-bram", start, TEAM_TWO))
+  scene.world.advance(10)
+  eq(holds(jorren), nil) -- (it waits)
+  bram.client.guild, bram.client.ignore = nil, function() return true end -- (he logs off)
+  jorren.open = false
+  scene.paste(jorren, copyOf(jorren, "n-fresh", start + 5, TEAM_ONE))
+  scene.world.advance(600)
+  eq(holds(jorren), "n-fresh")
+  eq(jorren.imports, 0)
+end)
+
+test("a copy from a computer whose clock is ahead is not passed on, and loses to a correct one made after it", function()
+  local scene = guild()
+  local jorren, bram, mirelle = scene.add("Jorren Ashvale"), scene.add("Bram Tollet"), scene.add("Mirelle Dunmore")
+  scene.world.advance(70)
+  scene.paste(bram, copyOf(bram, "n-ahead", bram.game.clock + 5 * 3600, TEAM_TWO))
+  scene.world.advance(120)
+  eq(holds(mirelle), nil)
+  eq(holds(jorren), nil)
+  is_true(string.find(table.concat(bram.sync.status(bram.game.clock), " "), "clock is ahead", 1, true) ~= nil)
+  scene.paste(jorren, copyOf(jorren, "n-fresh", jorren.game.clock, TEAM_ONE))
+  scene.world.advance(120)
+  eq(holds(jorren), "n-fresh")
+  eq(holds(mirelle), "n-fresh")
+  eq(holds(bram), "n-fresh")
+  scene.world.advance(6 * 3600) -- (the time of the copy from the future has come)
+  eq(holds(jorren), "n-fresh")
+  eq(holds(mirelle), "n-fresh")
+end)
+
+test("an addon that still passes on a copy dated in the future (an older build) is not asked for it", function()
+  local scene = guild()
+  local jorren, bram = scene.add("Jorren Ashvale"), scene.add("Bram Tollet")
+  scene.paste(bram, copyOf(bram, "n-ahead", bram.game.clock + 5 * 3600, nil))
+  bram.db.night.importedAt = nil -- (an older build does not look at it)
+  scene.world.advance(300)
+  is_true(sentBy(scene, "Bram Tollet", "H") > 0)
+  eq(sentBy(scene, "Jorren Ashvale", "W"), 0)
+  eq(holds(jorren), nil)
+end)
+
+test("two officers, two raids: a copy that comes in never takes the raid a loot master pasted", function()
+  local scene = guild()
+  local jorren, bram, mirelle = scene.add("Jorren Ashvale"), scene.add("Bram Tollet"), scene.add("Mirelle Dunmore")
+  scene.world.advance(70)
+  local start = jorren.game.clock
+  scene.paste(jorren, copyOf(jorren, "n-one", start, TEAM_ONE))
+  scene.world.advance(300)
+  scene.paste(bram, copyOf(bram, "n-two", start + 300, TEAM_TWO))
+  scene.world.advance(60)
+  eq(holds(jorren), "n-two") -- (the priorities are Bram's newer ones)
+  eq(jorren.db.night.raid.id, "raid-one")
+  eq(jorren.db.night.raidSynced, nil)
+  eq(mirelle.db.night.raid.id, "raid-two") -- (she pasted nothing: the newest copy's, to be asked about)
+  eq(mirelle.db.night.raidSynced, true)
 end)

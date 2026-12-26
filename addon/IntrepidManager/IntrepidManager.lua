@@ -282,11 +282,11 @@ function getSync()
       held = function()
         local night = IntrepidManagerDB and IntrepidManagerDB.night
         if type(night) ~= "table" then return nil end
-        return { id = night.id, at = night.at, text = night.text }
+        return { id = night.id, at = night.at, text = night.text, importedAt = night.importedAt }
       end,
       officer = function(name) return getCouncil().atCouncilRank(name) end,
       import = function(text, result)
-        local answer = getExchange().importNight(result)
+        local answer = getExchange().importNight(result, true)
         if answer.ok then
           keepText(text)
           if councilWindows then pcall(councilWindows.main.repaint) end
