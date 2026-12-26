@@ -2,7 +2,7 @@
 
 Status: **draft 8, 2026-11-30** (ADDON-004, proposed). Draft 8 adds a received line's optional `awardedAt`, the date of the award that satisfied that line, so the addon's Priorities tab can show when an item was received, a date the Raid Desk's priority list does not show beside RECEIVED ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40, 0.0.43, 0.0.44 and 0.0.45 were run on strings that have it and read them as before ([section 9](#9-versioning)). Draft 7 (2026-11-30) adds the night's optional `zones`, the names of the zones its priorities and bosses are in, so the addon's Priorities tab can head its lists with zone names ([section 5.1](#51-content)); it is a new optional field, so the night schema stays 1, and the addon builds 0.0.28, 0.0.40 and 0.0.43 were run on a string that has it and read it as before. Draft 6 (2026-11-21) lets the addon merge one copy of the night into another: the night string says what it covers (`scope`) and carries each priority's revision (`rev`), both new optional fields, so the night schema stays 1 and older addons read it as before ([section 5.3](#53-what-the-addon-does-with-it)). Draft 5 (2026-11-17, ADDON-002, #193) adds an award's optional `label`, the name the loot master gave it in the addon ([section 6.1](#61-content)); it is a new optional field, so the awards schema stays 1. Draft 4 (2026-11-14, ADDON-001) adds the drops string ([section 14](#14-the-drops-string-addon-to-app)), which the addon makes since #203, for the drop list import (LOOT-008). The spec moved here from the addon's own repository, with its fixtures and its reference tool ([addon/tools/](../../addon/tools/)). Draft 3 makes every award that is not a pseudo award say how it was decided ([section 6.1](#61-content)). Draft 2 (2026-10-19) fixed the findings of the first review (three readers and a skeptic). The loot owner decided the encoding (JSON), pseudo recipients (a new award field), past-phase imports (allowed), items still owed (later) and award decisions (picked by the loot master).
 
-Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side (the importer and "Copy for addon") is not built.
+Four small additions came from writing the Lua reader on the same day: the nesting limit (section 3), U+0000 in text (section 2), the E_KIND wording and E_MULTIPLE without reading the second string (section 1.1). The addon's Lua code for both strings is built and passes all the fixtures; it moves here with the addon (ADDON-002). The app side is built too: "Copy for addon" (#207) and the importer (#238, LOOT-005).
 
 This spec covers the two strings that stage v0 needs, and the drops string of LOOT-008 ([section 14](#14-the-drops-string-addon-to-app)):
 
@@ -281,6 +281,10 @@ IM1:night:j:1712:{"schema":1,"id":"n-7fq2kd91xw","at":1796862600,"by":"RaidDesk/
 
    The priority sync of ADDON-004 step B (`net/PrioSync.lua`) does not use those times. It passes on the newest copy whole, as it was pasted, and compares copies by `at` only, so an addon that missed an earlier copy gets only the newest copy's priorities. That is right only while every copy covers the whole phase (`scope` `{}`), which is what Copy for addon makes today. Before the Raid Desk lets a leader narrow a copy by zone, the sync must pass on the merged night instead (or compare rows by those times).
 
+   A copy that comes in by the sync was not chosen on this client, so its `raid` does not simply replace the addon's (step 4 is for a paste). The raid the loot master pasted, or their paste without one, stays for 18 hours from the time its copy was made (`at`), and any raid stays when the copy that comes in names none. A raid that does come in by the sync is asked about at Start before a session is filed under it.
+
+   `at` is the clock of the computer that made the copy. A copy dated more than 5 minutes past the server's time counts as misdated: the sync neither passes it on nor takes it, and Import warns.
+
 ## 6. The awards string (addon to app)
 
 ### 6.1 Content
@@ -492,7 +496,7 @@ Measured with `python3 addon/tools/exchange_fixtures.py measure` on synthetic da
 
 ## 14. The drops string (addon to app)
 
-The addon's drop log records, in a dungeon or raid, which creature or encounter dropped which items and how often. The drops string carries it to the Raid Desk's drop list import (LOOT-008, not built). Why and how the log records it, and what the import does, are in [`docs/design/drop-list-import.md`](../design/drop-list-import.md). This section is the format. [`IntrepidManager/core/Drops.lua`](../../addon/IntrepidManager/core/Drops.lua) makes it (merged in #203), and wins where the design and the code differ.
+The addon's drop log records, in a dungeon or raid, which creature or encounter dropped which items and how often. The drops string carries it to the Raid Desk's drop list import (LOOT-008). Why and how the log records it, and what the import does, are in [`docs/design/drop-list-import.md`](../design/drop-list-import.md). This section is the format. [`IntrepidManager/core/Drops.lua`](../../addon/IntrepidManager/core/Drops.lua) makes it (merged in #203), and wins where the design and the code differ.
 
 The string never holds a player's name or GUID, chat text, master loot candidates, roll results or winners. Its names are zones, creatures and items, and its `by` is the addon.
 
