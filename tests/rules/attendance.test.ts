@@ -1,20 +1,21 @@
-// A raid's attendance (RAID-005): match /attendance/{raidId} and /attendanceLog/{entryId}. Guild and Raid Leaders read and write both; Members,
+// A raid's attendance (RAID-005): match /attendance/{recordId} and /attendanceLog/{entryId}. Each raid of a scheduled raid, the 40 and the 20s, has a record
+// of its own; a whole night's record, as they were at first, can only be corrected. Guild and Raid Leaders read and write both; Members,
 // strangers, other guilds and signed-out visitors read and write neither. A record is written only with its entry in the same batch, rev 1 and then
 // one more each time, for a raid that exists, has started and is not cancelled, carrying the raid's date and name. Neither is ever deleted, and an
 // entry is never changed. The rules cannot look inside `people`; the app's validator does (tests/unit/attendance.test.ts).
 import assert from 'node:assert/strict'
 import { beforeEach, describe, test } from 'node:test'
 import { deleteDoc, deleteField, getDoc, getDocs, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch, type DocumentData } from 'firebase/firestore'
-import { attendanceChange, attendancePeopleProblems, readAttendanceRecord, type AttendancePeople } from '../../src/shared/raids/attendance.ts'
+import { attendanceChange, attendancePeopleProblems, attendanceRecordId, readAttendanceRecord, type AttendancePeople, type AttendanceRun } from '../../src/shared/raids/attendance.ts'
 import { LABEL, PERSONAS, RAID_STAFF, UID, displayNameOf, type Persona } from './support/fixtures.ts'
 import { asAdmin, dbFor, expectAllowed, expectDenied, guildCollection, guildDoc, outcomeOf, setUpGuildEmulator, stored } from './support/harness.ts'
-import { STARTED, STARTED_DATE, STARTED_NAME, attendancePeople, attendanceRow, saveAttendance, seedRaid, startedRaidDoc, storeAttendance, type SaveOptions } from './support/attendance.ts'
+import { RECORD, RUN, STARTED, STARTED_DATE, STARTED_NAME, attendancePeople, attendanceRow, saveAttendance, seedRaid, startedRaidDoc, storeAttendance, type SaveOptions } from './support/attendance.ts'
 
 setUpGuildEmulator()
 
 const HOUR = 3_600_000
-const record = () => stored(`attendance/${STARTED}`)
-const entryOf = (rev: number) => stored(`attendanceLog/attendance_${STARTED}_${rev}`)
+const record = () => stored(`attendance/${RECORD}`)
+const entryOf = (rev: number) => stored(`attendanceLog/attendance_${RECORD}_${rev}`)
 const save = (options: SaveOptions = {}, who: Persona = 'raidLeader') => saveAttendance(dbFor(who), who, options)
 /** The stored people with one row changed: Invented Raider 0 came late. */
 const corrected = (people: AttendancePeople = attendancePeople(3)): AttendancePeople => ({ ...people, 'uid:uid-raider-0': attendanceRow(0, { category: 'late', lateStep: '15-60', credit: 0.5 }) })
@@ -28,10 +29,10 @@ describe('reading attendance', () => {
     test(`a ${LABEL[who]} is ${expected} reading records and history`, async () => {
       await storeAttendance()
       const db = dbFor(who)
-      assert.equal(await outcomeOf(getDoc(guildDoc(db, `attendance/${STARTED}`))), expected, 'getting a record')
+      assert.equal(await outcomeOf(getDoc(guildDoc(db, `attendance/${RECORD}`))), expected, 'getting a record')
       assert.equal(await outcomeOf(getDocs(guildCollection(db, 'attendance'))), expected, 'listing the records')
       assert.equal(await outcomeOf(getDocs(query(guildCollection(db, 'attendance'), where('raidDate', '>=', '2026-10-01')))), expected, 'the records since a date (the list in Raid History)')
-      assert.equal(await outcomeOf(getDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`))), expected, 'getting an entry')
+      assert.equal(await outcomeOf(getDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`))), expected, 'getting an entry')
       assert.equal(await outcomeOf(getDocs(guildCollection(db, 'attendanceLog'))), expected, 'listing the history')
       assert.equal(await outcomeOf(getDocs(query(guildCollection(db, 'attendanceLog'), where('raidId', '==', STARTED)))), expected, "one raid's history")
     })
@@ -41,7 +42,7 @@ describe('reading attendance', () => {
     await storeAttendance()
     await asAdmin((db) => updateDoc(guildDoc(db, `members/${UID.raidLeader}`), { role: 'Removed' }))
     const db = dbFor('raidLeader')
-    await expectDenied(getDoc(guildDoc(db, `attendance/${STARTED}`)))
+    await expectDenied(getDoc(guildDoc(db, `attendance/${RECORD}`)))
     await expectDenied(getDocs(guildCollection(db, 'attendanceLog')))
   })
 })
@@ -60,10 +61,10 @@ describe('writing attendance, by role', () => {
     test(`a ${LABEL[who]} cannot delete a record, or change or delete an entry`, async () => {
       await storeAttendance()
       const db = dbFor(who)
-      await expectDenied(deleteDoc(guildDoc(db, `attendance/${STARTED}`)), 'deleting a record')
-      await expectDenied(updateDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`), { reason: 'rewritten' }), 'changing an entry')
-      await expectDenied(setDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`), { reason: 'rewritten' }), 'overwriting an entry')
-      await expectDenied(deleteDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`)), 'deleting an entry')
+      await expectDenied(deleteDoc(guildDoc(db, `attendance/${RECORD}`)), 'deleting a record')
+      await expectDenied(updateDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`), { reason: 'rewritten' }), 'changing an entry')
+      await expectDenied(setDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`), { reason: 'rewritten' }), 'overwriting an entry')
+      await expectDenied(deleteDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`)), 'deleting an entry')
       assert.ok(await record())
       assert.ok(await entryOf(1))
     })
@@ -74,8 +75,8 @@ describe('writing attendance, by role', () => {
     const db = dbFor('guildLeader')
     const people = attendancePeople(3)
     const batch = writeBatch(db)
-    batch.delete(guildDoc(db, `attendance/${STARTED}`))
-    batch.set(guildDoc(db, `attendanceLog/attendance_${STARTED}_2`), {
+    batch.delete(guildDoc(db, `attendance/${RECORD}`))
+    batch.set(guildDoc(db, `attendanceLog/attendance_${RECORD}_2`), {
       at: serverTimestamp(), by: UID.guildLeader, byName: displayNameOf(UID.guildLeader), raidId: STARTED, rev: 2, action: 'edit', item: STARTED_NAME,
       changed: ['raidDate', 'raidName', 'people'], before: { raidDate: STARTED_DATE, raidName: STARTED_NAME, people }, after: {},
     })
@@ -135,7 +136,7 @@ describe('a record and its entry', () => {
 
   test('an entry left from an earlier request cannot stand in for a new one', async () => {
     await storeAttendance()
-    await asAdmin((db) => setDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_2`), {
+    await asAdmin((db) => setDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_2`), {
       at: Timestamp.fromMillis(Date.now() - HOUR), by: UID.raidLeader, byName: displayNameOf(UID.raidLeader), raidId: STARTED, rev: 2, action: 'edit', item: STARTED_NAME,
       changed: ['people'], before: {}, after: {},
     }))
@@ -151,10 +152,10 @@ describe('a record and its entry', () => {
 
 describe('revisions', () => {
   const refusedFirst: [string, SaveOptions][] = [
-    ['a first record at revision 2', { record: { rev: 2 }, entry: { rev: 2 }, entryId: `attendance_${STARTED}_2` }],
-    ['a first record whose entry is for revision 2', { entry: { rev: 2 }, entryId: `attendance_${STARTED}_2` }],
+    ['a first record at revision 2', { record: { rev: 2 }, entry: { rev: 2 }, entryId: `attendance_${RECORD}_2` }],
+    ['a first record whose entry is for revision 2', { entry: { rev: 2 }, entryId: `attendance_${RECORD}_2` }],
     ['a first record with an edit entry', { entry: { action: 'edit' } }],
-    ['a first record whose entry id has another revision', { entryId: `attendance_${STARTED}_7` }],
+    ['a first record whose entry id has another revision', { entryId: `attendance_${RECORD}_7` }],
     ['a revision that is not a whole number', { record: { rev: '1' } }],
   ]
   for (const [what, options] of refusedFirst) {
@@ -165,9 +166,9 @@ describe('revisions', () => {
   }
 
   const refusedEdit: [string, SaveOptions][] = [
-    ['a correction that skips a revision', { record: { rev: 3 }, entry: { rev: 3 }, entryId: `attendance_${STARTED}_3` }],
-    ['a correction that keeps the revision', { record: { rev: 1 }, entry: { rev: 1 }, entryId: `attendance_${STARTED}_1` }],
-    ['a correction whose entry is for another revision', { entry: { rev: 3 }, entryId: `attendance_${STARTED}_3` }],
+    ['a correction that skips a revision', { record: { rev: 3 }, entry: { rev: 3 }, entryId: `attendance_${RECORD}_3` }],
+    ['a correction that keeps the revision', { record: { rev: 1 }, entry: { rev: 1 }, entryId: `attendance_${RECORD}_1` }],
+    ['a correction whose entry is for another revision', { entry: { rev: 3 }, entryId: `attendance_${RECORD}_3` }],
     ['a correction with a create entry', { entry: { action: 'create', before: {} } }],
   ]
   for (const [what, options] of refusedEdit) {
@@ -192,8 +193,10 @@ describe('the entry has to tell the truth', () => {
     ['an entry by someone else', { entry: { by: UID.guildLeader } }],
     ['an entry under another name', { entry: { byName: 'Somebody Else' } }],
     ['an entry dated by the browser', { entry: { at: new Date('2026-10-31T00:00:00Z') } }],
-    ['an entry under another id', { entryId: `attendance_${STARTED}_2x` }],
+    ['an entry under another id', { entryId: `attendance_${RECORD}_2x` }],
     ['an entry for another raid', { entry: { raidId: 'raid-1' } }],
+    ["an entry for another of the night's raids", { entry: { record: `${STARTED}.20.green` } }],
+    ['an entry that does not say which record it is about', { entry: { record: undefined } }],
     ['a reason of 301 characters', { reason: 'x'.repeat(301) }],
     ['an entry with a field the app does not write', { entry: { phase: 2 } }],
     ['an entry with an unknown action', { entry: { action: 'remove' } }],
@@ -258,17 +261,18 @@ describe('the entry has to tell the truth', () => {
     const db = dbFor('raidLeader')
     const stored3 = attendancePeople(3)
     const otherNext = { raidDate: STARTED_DATE, raidName: STARTED_NAME, people: corrected(stored3) }
-    const otherChange = attendanceChange(readAttendanceRecord(OTHER, (await stored(`attendance/${OTHER}`))!), otherNext)!
-    const entryFor = (raidId: string) => ({ at: serverTimestamp(), by: uid, byName: displayNameOf(uid), raidId, ...otherChange })
+    const otherId = attendanceRecordId(OTHER, RUN)
+    const otherChange = attendanceChange(readAttendanceRecord(otherId, (await stored(`attendance/${otherId}`))!), otherNext)!
+    const entry = { at: serverTimestamp(), by: uid, byName: displayNameOf(uid), raidId: OTHER, record: otherId, ...otherChange }
     const update = (people: AttendancePeople) => ({ raidDate: STARTED_DATE, raidName: STARTED_NAME, people, rev: 2, updatedBy: uid, updatedAt: serverTimestamp() })
     const batch = writeBatch(db)
-    batch.update(guildDoc(db, `attendance/${STARTED}`), update({ ...stored3, 'uid:uid-raider-0': attendanceRow(0, { category: 'absent-last-minute', credit: 0 }) }))
-    batch.set(guildDoc(db, `attendanceLog/attendance_${STARTED}_2`), entryFor(OTHER))
-    batch.update(guildDoc(db, `attendance/${OTHER}`), update(otherNext.people))
-    batch.set(guildDoc(db, `attendanceLog/attendance_${OTHER}_2`), entryFor(OTHER))
+    batch.update(guildDoc(db, `attendance/${RECORD}`), update({ ...stored3, 'uid:uid-raider-0': attendanceRow(0, { category: 'absent-last-minute', credit: 0 }) }))
+    batch.set(guildDoc(db, `attendanceLog/attendance_${RECORD}_2`), entry)
+    batch.update(guildDoc(db, `attendance/${otherId}`), update(otherNext.people))
+    batch.set(guildDoc(db, `attendanceLog/attendance_${otherId}_2`), entry)
     await expectDenied(batch.commit())
     assert.equal((await record())?.rev, 1)
-    assert.equal((await stored(`attendance/${OTHER}`))?.rev, 1)
+    assert.equal((await stored(`attendance/${otherId}`))?.rev, 1)
   })
 
   test('a first record whose entry gives a value before is refused', async () => {
@@ -281,7 +285,7 @@ describe('the entry has to tell the truth', () => {
 describe('the raid', () => {
   test('must exist', async () => {
     await expectDenied(save({ raidId: 'raid-missing', raidDate: STARTED_DATE, raidName: STARTED_NAME }))
-    assert.equal(await stored('attendance/raid-missing'), undefined)
+    assert.equal(await stored(`attendance/${attendanceRecordId('raid-missing', RUN)}`), undefined)
   })
 
   test('must have started', async () => {
@@ -348,6 +352,10 @@ describe('the record', () => {
     ['createdBy taken away', { createdBy: deleteField() }],
     ['an updatedBy that is someone else', { updatedBy: UID.guildLeader }],
     ['an updatedAt chosen by the browser', { updatedAt: new Date('2026-10-31T00:00:00Z') }],
+    ['another size', { size: 20 }],
+    ['another team', { teamKey: 'green', teamName: 'Invented Green Team' }],
+    ['another scheduled raid', { raidId: 'raid-started-other' }],
+    ['its team name changed', { teamName: 'Another Team' }],
   ]
   for (const [what, overrides] of refusedEdit) {
     test(`a correction with ${what} is refused`, async () => {
@@ -380,11 +388,93 @@ describe('a whole raid in one batch', () => {
   })
 })
 
+describe("each raid of a night", () => {
+  const GREEN: AttendanceRun = { size: 20, teamKey: 'green', teamName: 'Invented Green Team' }
+  const CUSTOM: AttendanceRun = { size: 20, teamKey: `custom-20-${'a1'.repeat(16)}`, teamName: 'Invented Third Team' }
+  const NO_TEAM: AttendanceRun = { size: 10, teamKey: null, teamName: null }
+
+  test('the 40, two 20s and a 10 with no team each have a record and a history of their own', async () => {
+    for (const run of [RUN, GREEN, CUSTOM, NO_TEAM]) await expectAllowed(save({ run }), JSON.stringify(run))
+    await expectAllowed(save({ run: GREEN, people: corrected() }, 'guildLeader'), 'a correction of one of them')
+    const revisions = await Promise.all([RUN, GREEN, CUSTOM, NO_TEAM].map(async (run) => (await stored(`attendance/${attendanceRecordId(STARTED, run)}`))?.rev))
+    assert.deepEqual(revisions, [1, 2, 1, 1])
+    const db = dbFor('raidLeader')
+    const records = await getDocs(query(guildCollection(db, 'attendance'), where('raidId', '==', STARTED)))
+    assert.equal(records.size, 4, "the night's records, as the app asks for them")
+    assert.ok(records.docs.every((entry) => readAttendanceRecord(entry.id, entry.data())), 'the app reads each of them')
+    assert.equal((await getDocs(query(guildCollection(db, 'attendanceLog'), where('raidId', '==', STARTED)))).size, 5)
+  })
+
+  test('a size recorded as one raid takes no team of that size, and every other size still', async () => {
+    const whole: AttendanceRun = { size: 20, teamKey: null, teamName: null }
+    await expectAllowed(save({ run: whole }))
+    await expectDenied(save({ run: GREEN }), 'a team of the same size')
+    assert.equal(await stored(`attendance/${attendanceRecordId(STARTED, GREEN)}`), undefined)
+    await expectAllowed(save({ run: RUN }), 'the 40')
+    await expectAllowed(save({ run: whole, people: corrected() }), 'a correction of it')
+  })
+
+  const refused: [string, SaveOptions][] = [
+    ['a size the game does not have', { run: { ...GREEN, size: 25 as 20 } }],
+    ['a size that is text', { record: { size: '40' } }],
+    ['a team with no name', { record: { teamName: null } }],
+    ['a name with no team', { record: { teamKey: null } }],
+    ['a name with no team, under the id of no team', { run: NO_TEAM, record: { teamName: 'Invented Team' } }],
+    ['a team key with a dot', { run: { ...GREEN, teamKey: 'green.pink' } }],
+    ['a team name of 101 characters', { run: { ...GREEN, teamName: 'x'.repeat(101) } }],
+    ['another size than its id', { record: { size: 20 } }],
+    ['another team than its id', { record: { teamKey: 'green' } }],
+    ['another scheduled raid than its id', { record: { raidId: 'raid-1' } }],
+    ['no size', { record: { size: undefined } }],
+    ['no team fields at all', { record: { teamKey: undefined, teamName: undefined } }],
+  ]
+  for (const [what, options] of refused) {
+    test(`a first record with ${what} is refused`, async () => {
+      await expectDenied(save(options))
+      assert.equal(await stored(`attendance/${attendanceRecordId(STARTED, options.run ?? RUN)}`), undefined)
+    })
+  }
+})
+
+describe("a whole night's record, from before each raid had its own", () => {
+  const people = attendancePeople(3)
+
+  test('is still read and corrected, with its history', async () => {
+    await storeAttendance(STARTED, null)
+    await expectAllowed(save({ run: null, people: corrected(people), reason: 'Came late' }, 'guildLeader'))
+    const night = await stored(`attendance/${STARTED}`)
+    assert.equal(night?.rev, 2)
+    assert.equal(readAttendanceRecord(STARTED, night)?.run, null)
+    const entry = await stored(`attendanceLog/attendance_${STARTED}_2`)
+    assert.deepEqual(entry?.changed, ['people'])
+    assert.equal(entry?.record, undefined)
+  })
+
+  test('cannot be made anymore', async () => {
+    await expectDenied(save({ run: null }))
+    await expectDenied(save({ run: null, record: { raidId: STARTED, size: 40, teamKey: null, teamName: null } }), 'with the fields of a raid')
+    assert.equal(await stored(`attendance/${STARTED}`), undefined)
+  })
+
+  test('keeps the night to itself: none of its raids can be recorded beside it', async () => {
+    await storeAttendance(STARTED, null)
+    await expectDenied(save())
+    assert.equal(await record(), undefined)
+  })
+
+  test('cannot be turned into the record of one raid', async () => {
+    await storeAttendance(STARTED, null)
+    await expectDenied(save({ run: null, people: corrected(people), record: { raidId: STARTED, size: 40, teamKey: null, teamName: null } }))
+    await expectDenied(save({ run: null, people: corrected(people), entry: { record: STARTED } }), 'an entry that names a record')
+    assert.equal((await stored(`attendance/${STARTED}`))?.rev, 1)
+  })
+})
+
 describe('outside this guild', () => {
   test("a leader of another guild cannot read or write this guild's attendance", async () => {
     await storeAttendance()
     const db = dbFor('otherGuildLeader')
-    await expectDenied(getDoc(guildDoc(db, `attendance/${STARTED}`)))
+    await expectDenied(getDoc(guildDoc(db, `attendance/${RECORD}`)))
     await expectDenied(save({ people: corrected() }, 'otherGuildLeader'))
   })
 })

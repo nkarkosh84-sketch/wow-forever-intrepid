@@ -8,7 +8,8 @@ export function subscribeScheduledRoster(raidId: string, onData: (roster: Schedu
   if (!db || !guildId) throw new Error('Firebase is not configured for this guild.')
   return onSnapshot(doc(db, 'guilds', guildId, 'raids', raidId, 'planning', 'working'), { includeMetadataChanges: true }, (snapshot) => {
     if (snapshot.metadata.hasPendingWrites) return
-    if (!snapshot.exists()) { onData(null); return }
+    // Offline, a document this browser never read looks missing too. Only the server can say there is none.
+    if (!snapshot.exists()) { if (!snapshot.metadata.fromCache) onData(null); return }
     const roster = readScheduledRoster(snapshot.data())
     if (!roster) {
       onError(new Error('The scheduled working roster could not be read. Ask a Guild Leader to check the record.'))

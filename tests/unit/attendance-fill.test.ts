@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, test } from 'node:test'
-import { addRolls, fillFromRolls, rollLine, rollNotes, rollsOfRaid, someNames, type FillOptions } from '../../src/features/raid-history/attendanceFill.ts'
+import { addRolls, fillFromRolls, rollLine, rollNotes, rollsOfRun, rowsWithSeen, someNames, type FillOptions } from '../../src/features/raid-history/attendanceFill.ts'
 import { rowFromRoster, rowsToPeople, type EditorRow } from '../../src/features/raid-history/attendanceRows.ts'
 import type { AttendanceRoll, RollPerson } from '../../src/features/raid-history/attendanceString.ts'
+import { ATTENDANCE_SEEN_MAX, attendancePeopleProblems, type AttendanceRun } from '../../src/shared/raids/attendance.ts'
 import type { Role } from '../../src/shared/game/classes.ts'
 
 const T = 1_798_679_220
@@ -128,7 +129,7 @@ describe('who a name is', () => {
     assert.deepEqual([filled.rows[0].key, filled.rows[0].category, filled.rows[0].characterName, filled.rows[0].className, filled.rows[0].role], ['uid:u-ness', 'in', 'Orla Coyle', 'Mage', 'Ranged'])
     // a main who changes to the alt halfway was there for all of it
     const both = [roll([seen('Ness Coyle', [1, 2], { last: T + 31 * MIN }), seen('Orla Coyle', [3], { list: undefined, first: T + 40 * MIN })])]
-    assert.deepEqual(words([row('ness')], both, 'ness'), { text: 'from the start', tone: 'good' })
+    assert.deepEqual(words([row('ness')], both, 'ness'), { text: 'from the start', tone: 'good', plain: 'in' })
     assert.equal(fill([row('ness')], both).changed, 0)
   })
 
@@ -199,7 +200,10 @@ describe('the 40 and the 20 of one night', () => {
     assert.deepEqual(addRolls([late], [other, early]).map((one) => one.roll.id), ['r-late', 'r-20'])
     assert.deepEqual(addRolls([early, other], [late]).map((one) => one.roll.id), ['r-late', 'r-20'])
     const elsewhere = of(roll([], { raid: { id: 'raid-2', date: '2026-12-29' } }))
-    assert.deepEqual(rollsOfRaid('raid-1', [late, elsewhere]), { mine: [late], others: [elsewhere] })
+    const runs: AttendanceRun[] = [{ size: 40, teamKey: 'brown', teamName: 'Brown Team' }, { size: 20, teamKey: 'green', teamName: 'Green Team' }]
+    assert.deepEqual(rollsOfRun('raid-1', runs[0], runs, [late, other, elsewhere]), { mine: [late], others: [other, elsewhere] })
+    assert.deepEqual(rollsOfRun('raid-1', runs[1], runs, [late, other, elsewhere]), { mine: [other], others: [late, elsewhere] })
+    assert.deepEqual(rollsOfRun('raid-1', null, [null], [late, other, elsewhere]), { mine: [late, other], others: [elsewhere] }, "a whole night's record takes them all")
   })
 })
 
@@ -210,6 +214,36 @@ describe('what is left for the leader', () => {
     assert.deepEqual(notes.neverSeen, ['Jorren the Test', 'Mirelle Dunmore'])
     assert.deepEqual(notes.notInRolls, ['Tobin Ashvale'])
     assert.deepEqual(rollNotes(rows, [], roster, say, [20]), { words: new Map(), unplaced: { noSurname: [], notOnRoster: [], twoOfThem: [] }, neverSeen: [], notInRolls: [] })
+  })
+
+  test('a save keeps what the roll saw when the mark alone does not say it', () => {
+    const rows = [row('jorren'), row('mirelle', { seen: 'left after Test Warden' }), row('tobin', { seen: 'an older note' }), row('bram')]
+    const rolls = [roll([seen('Jorren Ashvale', [1, 2], { last: T + 30 * MIN }), seen('Mirelle Dunmore', [1, 2, 3]), seen('Bram Tollet', [2, 3], { first: T + 24 * MIN })])]
+    const notes = rollNotes(rows, rolls, roster, say, [20]).words
+    const kept = rowsWithSeen(rows, notes)
+    assert.deepEqual(kept.map((one) => one.seen), [notes.get('uid:u-jorren')!.text, null, 'an older note', notes.get('uid:u-bram')!.text])
+    assert.match(kept[0].seen!, /left/)
+    const { people } = rowsToPeople(kept)
+    assert.deepEqual(attendancePeopleProblems(people), [])
+    assert.deepEqual(['uid:u-jorren', 'uid:u-mirelle'].map((key) => 'seen' in people[key]), [true, false])
+    assert.deepEqual(rowsWithSeen(rows, new Map()), rows, 'with no roll nothing changes')
+    const [long] = rowsWithSeen([row('jorren')], new Map([['uid:u-jorren', { text: 'left after '.repeat(40), tone: 'warn' }]]))
+    assert.ok(long.seen!.length <= ATTENDANCE_SEEN_MAX)
+  })
+
+  test('a mark that says it all keeps no note, and a leader who decided otherwise than the roll leaves one', () => {
+    const people = [seen('Jorren Ashvale', [1, 2, 3]), missing('Mirelle Dunmore'), missing('Bram Tollet', { list: 'bench' }), missing('Ness Coyle', { list: 'bench', asked: T - 600 })]
+    const notesOf = (rows: EditorRow[], rolls: AttendanceRoll[], sizes = [20]) => rowsWithSeen(rows, rollNotes(rows, rolls, roster, say, sizes).words).map((one) => one.seen)
+    const marked = (...marks: EditorRow['category'][]) => [row('jorren', { category: marks[0] }), row('mirelle', { category: marks[1] }), row('bram', { category: marks[2] }), row('ness', { category: marks[3] })]
+    const agreed = marked('in', 'absent-last-minute', 'bench-guild', 'bench-guild')
+    assert.deepEqual(notesOf(agreed, [roll(people)]), [null, null, null, 'bench, asked +-10'])
+    assert.deepEqual(notesOf(marked('late', 'in', 'in', 'in'), [roll(people)]), ['from the start', 'not here', 'bench', 'bench, asked +-10'])
+    // The words name the raid when there is more than one, and say no more for it.
+    assert.deepEqual(notesOf(agreed, [roll(people)], [40, 20]), [null, null, null, '20: bench, asked +-10'])
+    const pink = roll([missing('Bram Tollet', { list: 'bench' }), seen('Mirelle Dunmore', [1, 2, 3], { list: undefined })], { id: 'r-2', team: 'Pink Team' })
+    const both = rollNotes(agreed, [roll(people), pink], roster, say, [20]).words
+    assert.equal(both.get('uid:u-bram')!.text, 'Green Team: bench · Pink Team: bench')
+    assert.deepEqual(notesOf(marked('in', 'in', 'bench-guild', 'bench-guild'), [roll(people), pink]), [null, 'Green Team: not here · Pink Team: from the start', null, 'Green Team: bench, asked +-10'])
   })
 
   test('long lists of names are cut', () => {

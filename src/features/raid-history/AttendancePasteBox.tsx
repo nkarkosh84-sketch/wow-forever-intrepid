@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { ClipboardPaste } from 'lucide-react'
-import { addRolls, rollLine, rollName, rollsOfRaid, someNames, type RollNotes } from './attendanceFill'
+import type { AttendanceRun } from '../../shared/raids/attendance'
+import { addRolls, rollLine, rollName, rollsOfRun, someNames, type RollNotes } from './attendanceFill'
 import { raidDateLabel } from './attendanceRows'
 import { readAttendancePaste, type ReadRoll } from './attendanceString'
 
 /**
- * The box for the addon's attendance strings (RAID-005; docs/spec/exchange-v0.md section 16): one raid's roll, or the 40's and the 20's together. "Fill in
- * the list" changes the editor's draft (`onFill` answers with how many rows changed) and saves nothing. After it, the rolls used and whoever they could
+ * The box for the addon's attendance strings (RAID-005; docs/spec/exchange-v0.md section 16). The rolls of this raid (`run`, one of the night's `runs`) fill
+ * its list; the other raids' are left out and named. "Fill in the list" changes the editor's draft (`onFill` answers with how many rows changed) and saves nothing. After it, the rolls used and whoever they could
  * not settle stay in view, so the leader sets those by hand.
  */
-export function AttendancePasteBox({ raidId, rolls, notes, clock, disabled, onFill }: {
+export function AttendancePasteBox({ raidId, run, runs, rolls, notes, clock, disabled, onFill }: {
   raidId: string
+  run: AttendanceRun | null
+  runs: readonly (AttendanceRun | null)[]
   rolls: ReadRoll[]
   notes: RollNotes
   clock: (seconds: number) => string
@@ -20,7 +23,7 @@ export function AttendancePasteBox({ raidId, rolls, notes, clock, disabled, onFi
   const [text, setText] = useState('')
   const [filled, setFilled] = useState<{ changed: number; others: string[] } | null>(null)
   const paste = text.trim() ? readAttendancePaste(text) : null
-  const { mine, others } = rollsOfRaid(raidId, paste?.ok ? paste.rolls : [])
+  const { mine, others } = rollsOfRun(raidId, run, runs, paste?.ok ? paste.rolls : [])
   const otherRaids = others.map(({ roll }) => `${rollName(roll)}, ${raidDateLabel(roll.raid.date)}`)
   const problem = !paste ? '' : !paste.ok ? paste.message : mine.length ? '' : `This is the attendance of another raid: ${otherRaids.join('; ')}.`
   const { noSurname, notOnRoster, twoOfThem } = notes.unplaced

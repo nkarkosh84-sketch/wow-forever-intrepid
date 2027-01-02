@@ -1,6 +1,9 @@
-// A raid's attendance (RAID-005): what a Guild or Raid Leader records after a raid, one record per raid (guilds/{guild}/attendance/{raidId}), and the one
-// calculation every attendance figure uses. Pure, with no runtime imports, so Node tests it and the rules tests build their batches with it. See
-// docs/design/attendance.md.
+// A raid's attendance (RAID-005): what a Guild or Raid Leader records after a raid, and the one calculation every attendance figure uses. Pure, with no
+// runtime imports, so Node tests it and the rules tests build their batches with it. See docs/design/attendance.md.
+//
+// A scheduled raid can be several raids: the 40, then a 20 for each of two teams. Each of those has a record of its own (an AttendanceRun, and the record's
+// id from attendanceRecordId), so somebody on the 40 and on a 20 is tracked for both. A record from before that covers its whole scheduled raid: its id is
+// the raid's, it has no run, and it is read and corrected as it always was.
 //
 // A record's `people` is a map from a person to one row. A person is an account (`uid:{accountUid}`) when the character is linked to one, else a roster
 // character (`char:{mainId ?? characterId}`), so an alt counts toward its main. Each row holds the category, the credit it earns (saved with the row, so
@@ -34,6 +37,8 @@ export const LATE_CREDIT: Readonly<Record<LateStep, number>> = { 'under-15': 0.7
 export const MAX_ATTENDANCE_PEOPLE = 150
 /** The longest reason a correction can give (the rules check it too). */
 export const ATTENDANCE_REASON_MAX = 300
+/** The longest note of what the addon saw. */
+export const ATTENDANCE_SEEN_MAX = 200
 
 export const isBenchCategory = (category: AttendanceCategory) => category === 'bench-guild' || category === 'bench-self'
 export const isAttendanceCategory = (value: unknown): value is AttendanceCategory => typeof value === 'string' && (ATTENDANCE_CATEGORIES as readonly string[]).includes(value)
@@ -62,11 +67,24 @@ export type AttendanceRow = {
   className: string | null
   specialization: string | null
   role: Role | null
+  /** What the addon's roll said about them when it was worth a word ("24 min late, left after Shard Lord"). It is a note: it earns and costs nothing. */
+  seen?: string
 }
 export type AttendancePeople = Record<string, AttendanceRow>
 
+/** One raid of a scheduled raid: its size and the team that raided, or no team when its lineup had none. */
+export type AttendanceRun = { size: 10 | 20 | 40; teamKey: string | null; teamName: string | null }
+
+/** The id of a raid's record: the scheduled raid's id, the size and the team, joined by dots (no raid id has one); the raid's id alone for a whole night. */
+export function attendanceRecordId(raidId: string, run: Pick<AttendanceRun, 'size' | 'teamKey'> | null): string {
+  return run ? [raidId, run.size, ...(run.teamKey === null ? [] : [run.teamKey])].join('.') : raidId
+}
+
+/** "20-player, Green Team", or "20-player" for a raid with no team. */
+export const runLabel = (run: Pick<AttendanceRun, 'size' | 'teamName'>) => `${run.size}-player${run.teamName ? `, ${run.teamName}` : ''}`
+
 const ROLES: readonly string[] = ['Tank', 'Healer', 'Melee', 'Ranged']
-const ROW_KEYS = new Set(['name', 'category', 'credit', 'lateStep', 'ready', 'characterId', 'characterName', 'className', 'specialization', 'role'])
+const ROW_KEYS = new Set(['name', 'category', 'credit', 'lateStep', 'ready', 'characterId', 'characterName', 'className', 'specialization', 'role', 'seen'])
 const PERSON_KEY = /^(uid|char):[^/]{1,200}$/
 const ID = /^[^/]{1,1500}$/
 
@@ -114,6 +132,7 @@ function rowProblem(key: string, row: unknown, savedLate: boolean): string | nul
   if (!text(row.characterName, 100)) return `The row of ${who} has no character name.`
   if (!nullableText(row.className, 60) || !nullableText(row.specialization, 60)) return `The class or specialization of ${who} is not text.`
   if (row.role !== null && !ROLES.includes(row.role as string)) return `The role of ${who} is not Tank, Healer, Melee or Ranged.`
+  if ('seen' in row && !text(row.seen, ATTENDANCE_SEEN_MAX)) return `What the addon saw of ${who} is not a short text.`
   return null
 }
 
@@ -155,6 +174,7 @@ export function readAttendanceRow(key: string, row: unknown): AttendanceRow | nu
     className: value.className,
     specialization: value.specialization,
     role: value.role,
+    ...(value.seen ? { seen: value.seen } : {}),
   }
 }
 
@@ -178,6 +198,41 @@ export function attendanceTotals(records: readonly AttendanceFigureRecord[], key
     credits += row.credit
   }
   return { counted, credits }
+}
+
+const earned = (row: Pick<AttendanceRow, 'category' | 'credit'>) => row.category === 'not-counted' ? -1 : row.credit
+
+/** The better of two rows of one person: one that counts, then the higher credit, then the category listed first. */
+export function betterRow<T extends Pick<AttendanceRow, 'category' | 'credit'>>(left: T, right: T): T {
+  const difference = earned(right) - earned(left) || ATTENDANCE_CATEGORIES.indexOf(left.category) - ATTENDANCE_CATEGORIES.indexOf(right.category)
+  return difference > 0 ? right : left
+}
+
+/**
+ * The records of one scheduled raid as they count, in the order given. Every team's raid counts for its own people, so the 40 and a 20 are two raids for
+ * somebody on both. Teams of one size share two things. A size has one bench, listed in the record of each of its teams: a bench row is left out for
+ * somebody another team of that size has in any other way (they were called in), and a bench listed for several teams counts once, by the better row. And
+ * somebody moved to the other team is missing from their own: an absence is left out for somebody who raided with another team of that size.
+ */
+export function countedPeople<T extends Pick<AttendanceRow, 'category' | 'credit'>>(records: readonly { size: number | null; people: Readonly<Record<string, T>> }[]): Record<string, T>[] {
+  const counted = records.map(({ people }) => ({ ...people }))
+  for (const size of new Set(records.map((record) => record.size))) {
+    const same = counted.filter((_, index) => records[index].size === size)
+    if (same.length < 2) continue
+    for (const key of new Set(same.flatMap((people) => Object.keys(people)))) {
+      const rows = same.flatMap((people) => Object.hasOwn(people, key) ? [people[key]] : [])
+      const benched = rows.filter((row) => isBenchCategory(row.category))
+      const elsewhere = rows.some((row) => !isBenchCategory(row.category) && row.category !== 'not-counted')
+      const raided = rows.some((row) => row.category === 'in' || row.category === 'late')
+      const kept = elsewhere || !benched.length ? null : benched.reduce((best, row) => betterRow(best, row))
+      for (const people of same) {
+        if (!Object.hasOwn(people, key)) continue
+        const { category } = people[key]
+        if (isBenchCategory(category) ? people[key] !== kept : raided && (category === 'absent-scheduled' || category === 'absent-last-minute')) delete people[key]
+      }
+    }
+  }
+  return counted
 }
 
 /**
@@ -239,7 +294,12 @@ export type AttendanceLoggedField = typeof ATTENDANCE_LOGGED_FIELDS[number]
 export type AttendanceFields = { raidDate: string; raidName: string; people: AttendancePeople }
 
 export type AttendanceRecord = {
+  /** The document's id (attendanceRecordId). */
+  id: string
+  /** The scheduled raid. */
   raidId: string
+  /** Which of its raids this is; null for a record of the whole night, as all were at first. */
+  run: AttendanceRun | null
   raidDate: string
   raidName: string
   /** The rows the app can read. */
@@ -255,10 +315,22 @@ export type AttendanceRecord = {
   stored: Record<AttendanceLoggedField, unknown>
 }
 
+/** The raid a stored record is of: null for a whole night's (none of these fields), undefined when they do not say one or do not match the record's id. */
+function readRun(id: string, data: Record<string, unknown>): { raidId: string; run: AttendanceRun | null } | undefined {
+  const { raidId, size, teamKey, teamName } = data
+  if (raidId === undefined && size === undefined) return { raidId: id, run: null }
+  if (typeof raidId !== 'string' || (size !== 10 && size !== 20 && size !== 40)) return undefined
+  if (!(teamKey === null && teamName === null) && !(typeof teamKey === 'string' && teamKey && typeof teamName === 'string' && teamName)) return undefined
+  const run: AttendanceRun = { size, teamKey: teamKey as string | null, teamName: teamName as string | null }
+  return attendanceRecordId(raidId, run) === id ? { raidId, run } : undefined
+}
+
 /** A stored record, or null when it is not one the app could have written. Rows that cannot be read are counted in `unreadable` and left out of `people`. */
-export function readAttendanceRecord(raidId: string, data: unknown): AttendanceRecord | null {
+export function readAttendanceRecord(id: string, data: unknown): AttendanceRecord | null {
   if (!isRecord(data) || typeof data.raidDate !== 'string' || typeof data.raidName !== 'string' || !isRecord(data.people)
     || typeof data.rev !== 'number' || !Number.isSafeInteger(data.rev) || data.rev < 1) return null
+  const which = readRun(id, data)
+  if (!which) return null
   const people: AttendancePeople = {}
   let unreadable = 0
   for (const [key, row] of Object.entries(data.people)) {
@@ -267,7 +339,8 @@ export function readAttendanceRecord(raidId: string, data: unknown): AttendanceR
     else unreadable += 1
   }
   return {
-    raidId,
+    id,
+    ...which,
     raidDate: data.raidDate,
     raidName: data.raidName,
     people,
@@ -283,13 +356,15 @@ export function readAttendanceRecord(raidId: string, data: unknown): AttendanceR
 
 export type AttendanceAction = 'create' | 'edit'
 
-/** One history entry (guilds/{guild}/attendanceLog/attendance_{raidId}_{rev}). */
+/** One history entry (guilds/{guild}/attendanceLog/attendance_{record id}_{rev}). */
 export type AttendanceLogEntry = {
   id: string
   at: TimeLike | null
   by: string
   byName: string
   raidId: string
+  /** The id of the record it is about: the scheduled raid's own for a whole night's. */
+  record: string
   rev: number
   action: AttendanceAction
   item: string
@@ -310,6 +385,7 @@ export function readAttendanceEntry(id: string, data: unknown): AttendanceLogEnt
     by: typeof data.by === 'string' ? data.by : '',
     byName: typeof data.byName === 'string' ? data.byName : '',
     raidId: data.raidId,
+    record: typeof data.record === 'string' ? data.record : data.raidId,
     rev: data.rev,
     action: data.action,
     item: typeof data.item === 'string' ? data.item : '',
@@ -362,7 +438,7 @@ export function attendanceChange(stored: Pick<AttendanceRecord, 'rev' | 'stored'
 
 // ---- What a correction changed, person by person, for the history.
 
-export type PersonChange = { key: string; name: string; from: string | null; to: string | null; fromCharacter: string | null; toCharacter: string | null }
+export type PersonChange = { key: string; name: string; from: string | null; to: string | null; fromCharacter: string | null; toCharacter: string | null; fromSeen: string | null; toSeen: string | null }
 
 const rowsOf = (people: unknown): Map<string, AttendanceRow> => {
   const rows = new Map<string, AttendanceRow>()
@@ -390,6 +466,8 @@ export function peopleChanges(before: unknown, after: unknown): PersonChange[] {
       to: to ? attendanceCellText(to) : null,
       fromCharacter: from?.characterName ?? null,
       toCharacter: to?.characterName ?? null,
+      fromSeen: from?.seen ?? null,
+      toSeen: to?.seen ?? null,
     })
   }
   return changes.sort((left, right) => left.name.localeCompare(right.name) || left.key.localeCompare(right.key))
@@ -402,5 +480,6 @@ export function personChangeText(change: PersonChange): string {
   const parts: string[] = []
   if (change.from !== change.to) parts.push(`${change.from} → ${change.to}`)
   if (change.fromCharacter !== change.toCharacter) parts.push(`played ${change.toCharacter} (was ${change.fromCharacter})`)
+  if (change.fromSeen !== change.toSeen) parts.push(change.toSeen === null ? `addon note taken off (was "${change.fromSeen}")` : `addon: ${change.toSeen}`)
   return `${change.name}: ${parts.length ? parts.join(', ') : 'details corrected'}`
 }

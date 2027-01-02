@@ -5,15 +5,15 @@ import { describe, test } from 'node:test'
 import {
   attendanceGrid, currentPeople, currentPersonKey, gridCellText, gridSince, periodRaids, recentStart, shortDate, sortPeople, weekStart, type GridPeriod, type GridPerson,
 } from '../../src/features/raid-history/attendanceGridData.ts'
-import { attendanceCredit, attendanceTotals, creditSumText, readAttendanceRecord, totalsPercent, type AttendancePeople, type AttendanceRecord, type AttendanceRow } from '../../src/shared/raids/attendance.ts'
+import { attendanceCredit, attendanceRecordId, attendanceTotals, creditSumText, readAttendanceRecord, totalsPercent, type AttendancePeople, type AttendanceRecord, type AttendanceRow, type AttendanceRun } from '../../src/shared/raids/attendance.ts'
 
 const NOW = Date.parse('2026-12-26T18:00:00Z')
 const TODAY = '2026-12-26'
 // Three phases: the first with no date, the second from September 1, the third from December 8.
 const settings = { phaseHistory: ['Phase 0', 'Phase 1'], phaseStarts: ['', '2026-09-01', '2026-12-08'] }
 
-type Raid = { id: string; name: string; date: string; status?: string; startsAt?: { toMillis(): number } }
-const raid = (id: string, date: string, more: Partial<Raid> = {}): Raid => ({ id, name: `Raid ${id}`, date, startsAt: { toMillis: () => Date.parse(`${date}T23:30:00Z`) }, ...more })
+type Raid = { id: string; name: string; date: string; size: 10 | 20 | 40; zones?: { size: 10 | 20 | 40 }[]; status?: string; startsAt?: { toMillis(): number } }
+const raid = (id: string, date: string, more: Partial<Raid> = {}): Raid => ({ id, name: `Raid ${id}`, date, size: 20, startsAt: { toMillis: () => Date.parse(`${date}T23:30:00Z`) }, ...more })
 
 const row = (characterId: string, category: AttendanceRow['category'], more: Partial<AttendanceRow> = {}): AttendanceRow => ({
   name: `Saved ${characterId}`, category, credit: attendanceCredit(category, more.lateStep, more.ready) ?? 0,
@@ -26,7 +26,13 @@ const record = (raidId: string, date: string, people: AttendancePeople): Attenda
   assert.equal(read.unreadable, 0, 'the test rows are rows the app could have written')
   return read
 }
-const records = (...list: AttendanceRecord[]) => new Map(list.map((entry) => [entry.raidId, entry]))
+/** The record of one raid of a night. */
+const runRecord = (raidId: string, date: string, run: AttendanceRun, people: AttendancePeople): AttendanceRecord => {
+  const read = readAttendanceRecord(attendanceRecordId(raidId, run), { raidId, ...run, raidDate: date, raidName: `Raid ${raidId}`, people, rev: 1 })
+  assert.ok(read)
+  return read
+}
+const records = (...list: AttendanceRecord[]) => list
 
 const roster = [
   { id: 'jorren', name: 'Jorren', surname: 'Ashvale', className: 'Warrior', specialization: 'Protection', role: 'Tank' as const, linkedUid: 'u-jorren' },
@@ -37,7 +43,7 @@ const roster = [
   { id: 'brisk-alt', name: 'Brisk', className: 'Druid', specialization: 'Restoration', role: 'Healer' as const, mainId: 'garrick' },
 ]
 const displayNames = new Map([['u-jorren', 'Jory']])
-const grid = (raids: Raid[], list: Map<string, AttendanceRecord>, period: GridPeriod = 2, people: typeof roster = roster) =>
+const grid = (raids: Raid[], list: AttendanceRecord[], period: GridPeriod = 2, people: typeof roster = roster) =>
   attendanceGrid({ raids, records: list, roster: people, displayNames, settings, period, now: NOW, today: TODAY })
 const everyone = <T>(view: { sections: { people: GridPerson<T>[] }[] }) => view.sections.flatMap((section) => section.people)
 
@@ -202,12 +208,55 @@ describe('the grid', () => {
 
   test('someone who only has Not counted rows is not listed, and nobody is with no records', () => {
     assert.deepEqual(grid(raids, records(record('one', '2026-12-08', { 'char:mirelle': row('mirelle', 'not-counted') }))).sections, [])
-    assert.deepEqual(grid(raids, new Map()).sections, [])
+    assert.deepEqual(grid(raids, []).sections, [])
   })
 
   test('says how many stored rows it could not read', () => {
     const broken = readAttendanceRecord('one', { raidDate: '2026-12-08', raidName: 'Raid one', people: { 'char:mirelle': row('mirelle', 'in'), 'char:bad': { category: 'in' } }, rev: 1 })
-    assert.equal(grid(raids, new Map([['one', broken!]])).unreadable, 1)
+    assert.equal(grid(raids, [broken!]).unreadable, 1)
+  })
+})
+
+describe('a night with several raids', () => {
+  const BROWN: AttendanceRun = { size: 40, teamKey: 'brown', teamName: 'Brown Team' }
+  const GREEN: AttendanceRun = { size: 20, teamKey: 'green', teamName: 'Green Team' }
+  const PINK: AttendanceRun = { size: 20, teamKey: 'pink', teamName: 'Pink Team' }
+  const night = raid('night', '2026-12-10', { size: 40, zones: [{ size: 20 }, { size: 40 }] })
+  const bench = (id: string, ready = true) => row(id, 'bench-guild', { ready })
+
+  test('has a column for each raid, the 40 first, and one that says what is not recorded yet', () => {
+    const view = grid([night], records(runRecord('night', '2026-12-10', GREEN, { 'uid:u-jorren': row('jorren', 'in') })))
+    assert.deepEqual(view.columns.map((column) => [column.id, column.run?.teamName ?? null, column.recorded, column.played]), [['night.40', null, false, null], ['night.20.green', 'Green Team', true, 1]])
+    assert.deepEqual(view.weeks, [{ week: '2026-12-08', columns: 2 }])
+  })
+
+  test('the 40 and the 20 each count for whoever is in them, and for nobody else', () => {
+    const view = grid([night], records(
+      runRecord('night', '2026-12-10', GREEN, { 'uid:u-jorren': row('jorren', 'absent-last-minute'), 'char:mirelle': row('mirelle', 'in') }),
+      runRecord('night', '2026-12-10', BROWN, { 'uid:u-jorren': row('jorren', 'in'), 'uid:u-garrick': row('garrick', 'in') }),
+    ))
+    const figures = Object.fromEntries(everyone(view).map((person) => [person.name, [person.period.credits, person.period.counted]]))
+    assert.deepEqual(figures, { 'Jory': [1, 2], 'Garrick Vole': [1, 1], 'Mirelle Dunmore': [1, 1] })
+    const jorren = everyone(view).find((person) => person.name === 'Jory')
+    assert.deepEqual(jorren?.raids.map(({ run, row: saved }) => [run?.size, saved.category]), [[20, 'absent-last-minute'], [40, 'in']])
+    assert.deepEqual(jorren?.cells.map((cell) => cell?.category), ['in', 'absent-last-minute'])
+  })
+
+  test('a bench two teams of a size share counts once, under the person they are today', () => {
+    const view = grid([night], records(
+      runRecord('night', '2026-12-10', GREEN, { 'char:mirelle': bench('mirelle'), 'char:jorren': bench('jorren'), 'uid:u-garrick': bench('garrick', false) }),
+      runRecord('night', '2026-12-10', PINK, { 'char:mirelle': bench('mirelle'), 'uid:u-jorren': row('jorren', 'in'), 'uid:u-garrick': bench('garrick') }),
+      runRecord('night', '2026-12-10', BROWN, { 'char:mirelle': bench('mirelle') }),
+    ))
+    const figures = Object.fromEntries(everyone(view).map((person) => [person.name, [person.period.credits, person.period.counted]]))
+    // Mirelle waited for the 40 and for the 20s; Jorren raided with Pink (the bench row is from before their character was linked); Garrick was ready for one.
+    assert.deepEqual(figures, { 'Mirelle Dunmore': [2, 2], 'Jory': [1, 1], 'Garrick Vole': [1, 1] })
+  })
+
+  test("a whole night's record, from before each raid had its own, stays one column", () => {
+    const view = grid([night], records(record('night', '2026-12-10', { 'uid:u-jorren': row('jorren', 'in') })))
+    assert.deepEqual(view.columns.map((column) => [column.id, column.run, column.recorded]), [['night', null, true]])
+    assert.deepEqual(everyone(view)[0].period, { counted: 1, credits: 1 })
   })
 })
 

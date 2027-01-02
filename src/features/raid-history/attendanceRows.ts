@@ -31,6 +31,8 @@ export type EditorRow = {
    * at that step, so a correction never rewrites a past figure when the late steps have changed since.
    */
   savedLate: { lateStep: LateStep; credit: number } | null
+  /** What the addon saw, as the record has it; null when it has nothing to say. */
+  seen: string | null
 }
 
 type ListedRaid = { id: string; date: string; status?: string; startsAt?: { toMillis(): number } }
@@ -77,6 +79,7 @@ export function rowsFromRecord(record: Pick<AttendanceRecord, 'people'>): Editor
     specialization: row.specialization,
     role: row.role,
     savedLate: row.category === 'late' && row.lateStep ? { lateStep: row.lateStep, credit: row.credit } : null,
+    seen: row.seen ?? null,
   }))
 }
 
@@ -107,6 +110,7 @@ export function rowsToPeople(rows: readonly EditorRow[]): { people: AttendancePe
       className: row.className,
       specialization: row.specialization,
       role: row.role,
+      ...(row.seen ? { seen: row.seen } : {}),
     }
     people[row.key] = saved
   }
@@ -191,5 +195,6 @@ export function rowFromRoster(character: RosterCharacter, roster: readonly Roste
     specialization: character.specialization || null,
     role: roleOrNull(character.role),
     savedLate: null,
+    seen: null,
   }
 }

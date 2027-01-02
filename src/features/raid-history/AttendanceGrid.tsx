@@ -3,9 +3,9 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight } from 'luci
 import type { RaidRecord } from '../../guildApi'
 import { classColorKey } from '../../shared/game/classes'
 import { currentPhaseNo, easternDateOf, hasPhaseStarts, phaseName, phaseStartOf } from '../../shared/game/phases'
-import { attendanceCellText, attendancePercentText, creditSumText, totalsPercent, type AttendanceRow, type AttendanceTotals } from '../../shared/raids/attendance'
+import { attendanceCellText, attendancePercentText, creditSumText, runLabel, totalsPercent, type AttendanceRow, type AttendanceRun, type AttendanceTotals } from '../../shared/raids/attendance'
 import type { TabContext } from '../../shared/tabs/types'
-import { attendanceGrid, gridCellText, gridSince, shortDate, sortPeople, type GridColumn, type GridPeriod, type GridPerson, type GridSort } from './attendanceGridData'
+import { attendanceGrid, gridCellText, gridSince, shortDate, sortPeople, type GridColumn, type GridPeriod, type GridPerson, type GridRun, type GridSort } from './attendanceGridData'
 import { raidDateLabel } from './attendanceRows'
 import { phaseChoices } from './raidList'
 import { useAttendanceIndex } from './useAttendance'
@@ -15,10 +15,10 @@ const RECENT_LABEL = 'Last 3 months'
 
 /**
  * The grid of Raid History's Attendance section (RAID-005, slice 2), leaders only like the rest of it: everyone's recorded attendance over a loot phase or
- * the last three months, one column per raid, with both figures. One listener reads the records from the earliest raid it needs. A raid's heading opens its
+ * the last three months, one column per raid (the 40 and a 20 of one night are two), with both figures. One listener reads the records from the earliest raid it needs. A raid's heading opens its
  * record; a raider's name opens the raids behind their figures.
  */
-export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now: number; onOpenRaid: (raid: RaidRecord) => void }) {
+export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now: number; onOpenRaid: (raid: RaidRecord, run: AttendanceRun | null) => void }) {
   const { settings, raids, roster, members } = ctx.data
   const [picked, setPicked] = useState<GridPeriod | null>(null)
   const [sort, setSort] = useState<GridSort>({ key: 'name', direction: 'asc' })
@@ -89,19 +89,19 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
                   <tr>
                     {heading('name', 'Raider', 'attendance-grid-name')}
                     {figures.map(({ key, label }, at) => heading(key, label, `attendance-grid-figure attendance-grid-figure-${at}`))}
-                    {grid.columns.map((column) => <RaidHeading key={column.raid.id} column={column} onOpen={onOpenRaid} />)}
+                    {grid.columns.map((column) => <RaidHeading key={column.id} column={column} onOpen={onOpenRaid} />)}
                   </tr>
                   <tr className="attendance-grid-played">
                     <th scope="row" className="attendance-grid-name">Played</th>
                     {figures.map(({ key }, at) => <td key={key} className={`attendance-grid-figure attendance-grid-figure-${at}`} />)}
-                    {grid.columns.map(({ raid, played }) => <td key={raid.id}>{played === null ? 'Not recorded' : <strong>{played}</strong>}</td>)}
+                    {grid.columns.map(({ id, played }) => <td key={id}>{played === null ? 'Not recorded' : <strong>{played}</strong>}</td>)}
                   </tr>
                 </thead>
                 {grid.sections.map((section) => <tbody key={section.label}>
                   <tr className="attendance-grid-role">
                     <th scope="rowgroup" className="attendance-grid-name">{section.label} ({section.people.length})</th>
                     {figures.map(({ key }, at) => <td key={key} className={`attendance-grid-figure attendance-grid-figure-${at}`} />)}
-                    {grid.columns.map(({ raid }, at) => <td key={raid.id}>{section.played[at] ?? ''}</td>)}
+                    {grid.columns.map(({ id }, at) => <td key={id}>{section.played[at] ?? ''}</td>)}
                   </tr>
                   {sortPeople(section.people, sorted).map((person) => {
                     const open = openKey === person.key
@@ -114,7 +114,7 @@ export function AttendanceGrid({ ctx, now, onOpenRaid }: { ctx: TabContext; now:
                           </button>
                         </th>
                         {figures.map(({ key }, at) => <Figure key={key} totals={person[key]} className={`attendance-grid-figure attendance-grid-figure-${at}`} />)}
-                        {person.cells.map((row, at) => <Cell key={grid.columns[at].raid.id} row={row} />)}
+                        {person.cells.map((row, at) => <Cell key={grid.columns[at].id} row={row} />)}
                       </tr>
                       {open && <tr className="attendance-grid-detail">
                         <td colSpan={1 + figures.length + grid.columns.length}><PersonRaids person={person} periodLabel={period === 'recent' ? null : periodLabel} onOpen={onOpenRaid} /></td>
@@ -140,10 +140,13 @@ function scrollClear({ currentTarget }: FocusEvent<HTMLElement>) {
   if (currentTarget.matches(':focus-visible')) currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
-function RaidHeading({ column, onOpen }: { column: GridColumn<RaidRecord>; onOpen: (raid: RaidRecord) => void }) {
-  const { raid } = column
+/** "Invented Raid Night, 20-player, Green Team": the raid, and which of the night's it is. */
+const gridRunName = ({ raid, run }: GridRun<RaidRecord>) => [raid.name, run ? runLabel(run) : ''].filter(Boolean).join(', ')
+
+function RaidHeading({ column, onOpen }: { column: GridColumn<RaidRecord>; onOpen: (raid: RaidRecord, run: AttendanceRun | null) => void }) {
+  const { raid, run } = column
   return <th scope="col" className="attendance-grid-raid">
-    <button type="button" title={`${raid.name}, ${raidDateLabel(raid.date)}`} onFocus={scrollClear} onClick={() => onOpen(raid)}><strong>{shortDate(raid.date, true)}</strong><small>{raid.name}</small></button>
+    <button type="button" title={`${gridRunName(column)}, ${raidDateLabel(raid.date)}`} onFocus={scrollClear} onClick={() => onOpen(raid, run)}><strong>{shortDate(raid.date, true)}</strong><small>{raid.name}</small>{run && <small>{runLabel(run)}</small>}</button>
   </th>
 }
 
@@ -164,18 +167,19 @@ function Cell({ row }: { row: AttendanceRow | null }) {
 }
 
 /** Every raid behind a raider's figures: what they were marked, what it earned and who they played. `periodLabel` is null when the period is the last 3 months. */
-function PersonRaids({ person, periodLabel, onOpen }: { person: GridPerson<RaidRecord>; periodLabel: string | null; onOpen: (raid: RaidRecord) => void }) {
+function PersonRaids({ person, periodLabel, onOpen }: { person: GridPerson<RaidRecord>; periodLabel: string | null; onOpen: (raid: RaidRecord, run: AttendanceRun | null) => void }) {
   const figure = (label: string, totals: AttendanceTotals) => `${label}: ${attendancePercentText(totalsPercent(totals))}${totals.counted ? ` (${creditSumText(totals.credits)} of ${totals.counted})` : ''}`
   return <div className="attendance-grid-raids">
     <p className="attendance-grid-totals">{[...(periodLabel ? [figure(periodLabel, person.period)] : []), figure(RECENT_LABEL, person.recent)].join(' · ')}</p>
     <table aria-label={`Raids of ${person.name}`}>
       <thead><tr><th scope="col">Raid</th><th scope="col">Marked</th><th scope="col">Earned</th><th scope="col">Played</th>{periodLabel && <th scope="col">Counts in</th>}</tr></thead>
       <tbody>
-        {person.raids.map(({ raid, row, inPeriod, recent }) => {
+        {person.raids.map((one) => {
+          const { id, raid, run, row, inPeriod, recent } = one
           const counts = row.category !== 'not-counted'
-          return <tr key={raid.id}>
-            <td><button type="button" className="attendance-grid-link" onClick={() => onOpen(raid)}>{raid.name}</button><small>{raidDateLabel(raid.date)}</small></td>
-            <td>{attendanceCellText(row)}</td>
+          return <tr key={id}>
+            <td><button type="button" className="attendance-grid-link" onClick={() => onOpen(raid, run)}>{gridRunName(one)}</button><small>{raidDateLabel(raid.date)}</small></td>
+            <td>{attendanceCellText(row)}{row.seen && <small>{row.seen}</small>}</td>
             <td>{counts ? creditSumText(row.credit) : ''}</td>
             <td>{row.characterName}</td>
             {periodLabel && <td>{counts ? [inPeriod ? periodLabel : '', recent ? RECENT_LABEL : ''].filter(Boolean).join(', ') : ''}</td>}

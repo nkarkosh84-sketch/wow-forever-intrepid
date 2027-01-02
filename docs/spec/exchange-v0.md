@@ -742,13 +742,13 @@ A **person**:
 
 ### 16.2 What the Raid Desk does with it
 
-A leader pastes it into the attendance editor of its raid, one string or several at once (the 40's and the 20's). A string of another raid (`raid.id`) is left out and named. The names are matched on the full name only ([section 2](#2-shared-rules)), and for somebody on neither list also without the realm; each character counts for its person, so a main and an alt are one. Then, for each person:
+The 40 and each team's 20 or 10 have an attendance record each. A leader pastes the string into the editor of its raid, alone or with the night's others: it is used in the raid of its size (`raid.size`), and of its `team` by name when that size has several. A string of another raid of the night or of another night (`raid.id`) is left out and named. The names are matched on the full name only ([section 2](#2-shared-rules)), and for somebody on neither list also without the realm; each character counts for its person, so a main and an alt are one. Then, for each person:
 
 - **On the team:** there from the start is In; later is Late, by the whole minutes from `start` to `first` (under 15, 15 to 60, over 60); never seen turns In or Late into Absent, last-minute and leaves any other mark.
 - **On the bench or on neither list:** seen at any time is In, since nobody expected them earlier. A bench player who was never seen keeps their mark; that they asked is shown, and a leader ticks "ready".
-- **In two strings of one raid:** the better of the two results, where missing as one of the team counts before waiting on the other's bench. The order they are pasted in makes no difference.
+- **In two strings of one record** (only a record from before each raid had its own, which covers its whole night): the better of the two results, where missing as one of the team counts before waiting on the other's bench. The order they are pasted in makes no difference.
 
-Leaving early and a missed boss are shown beside the player and change nothing. Nothing is saved until the leader saves the list, and every row can be changed first. Whoever the string cannot place (no surname on the roster, not on the roster, two characters with one name) is named for the leader to set by hand.
+Leaving early and a missed boss are shown beside the player, are saved with the row as a note, and change nothing else. Nothing is saved until the leader saves the list, and every row can be changed first. Whoever the string cannot place (no surname on the roster, not on the roster, two characters with one name) is named for the leader to set by hand.
 
 ### 16.3 Tests
 

@@ -1058,11 +1058,17 @@ service cloud.firestore {
         && validLabel(data.groupNames.brown);
     }
 
-    // RAID-005: attendance. One record per raid (attendance/{raidId}) and its history (attendanceLog/{entryId}). Both are read and written by Guild and
-    // Raid Leaders only: a record holds everyone's attendance, so Members and outsiders can read neither. The history is a collection of its own, not
-    // auditLog, because every role lists auditLog with an unfiltered query (the Log), so an entry there would show everyone's attendance to Members, and
-    // a per-entry read rule would break that query. Its rules are written apart from validAuditEntry and auditDescribesChange, so their expression
-    // headroom is untouched.
+    // RAID-005: attendance. One record for each raid of a scheduled raid (attendance/{recordId}) and its history (attendanceLog/{entryId}). A scheduled raid
+    // can be several raids, the 40 and then a 20 for each of two teams, so a record's id is {raidId}.{size}.{teamKey}, or {raidId}.{size} for a raid with no
+    // team, and it holds those fields (attendanceRunOk; no raid id or team key has a dot). A record from before that covers the whole night: its id is the
+    // raid's and it has none of them. It can still be corrected, but no new one is taken, and a night that has one takes no others, so nobody is
+    // counted twice. In the same way a size recorded with no team takes no team's record after it. (The other way around, a size with no team after one
+    // of its teams, only the app refuses: the rules cannot look for a team they do not know.)
+    //
+    // Both are read and written by Guild and Raid Leaders only: a record holds everyone's attendance, so Members and outsiders can read neither. The
+    // history is a collection of its own, not auditLog, because every role lists auditLog with an unfiltered query (the Log), so an entry there would show
+    // everyone's attendance to Members, and a per-entry read rule would break that query. Its rules are written apart from validAuditEntry and
+    // auditDescribesChange, so their expression headroom is untouched.
     //
     // A record is written only together with its entry, in the same batch, like an award edit: rev is 1 on create and one more on every edit, createdBy
     // and createdAt never change, and updatedBy and updatedAt are stamped here. Its raidDate and raidName are the raid's date and name as they stand at
@@ -1073,19 +1079,30 @@ service cloud.firestore {
     // The rules cannot loop over a map's values, so for `people` they check only that it is a map of at most 150 entries. Each entry (its key, uid:{account}
     // or char:{main or character}, and its category, credit, late step, ready tick and character played) is checked by the app before it writes
     // (attendancePeopleProblems in src/shared/raids/attendance.ts, with unit tests) and read back tolerantly. Lookups for one save, a record and its
-    // entry: the member document (twice: exists and get), the raid, the entry after the batch, and the record before and after it.
-    function attendancePath(guildId, raidId) {
-      return /databases/$(database)/documents/guilds/$(guildId)/attendance/$(raidId);
+    // entry: the member document (twice: exists and get), the raid, the entry after the batch, the record before and after it, and for a first record
+    // whether the night, or its size, is recorded as one raid.
+    function attendancePath(guildId, recordId) {
+      return /databases/$(database)/documents/guilds/$(guildId)/attendance/$(recordId);
     }
 
-    function attendanceEntryPath(guildId, raidId, rev) {
-      return /databases/$(database)/documents/guilds/$(guildId)/attendanceLog/$('attendance_' + raidId + '_' + string(rev));
+    function attendanceEntryPath(guildId, recordId, rev) {
+      return /databases/$(database)/documents/guilds/$(guildId)/attendanceLog/$('attendance_' + recordId + '_' + string(rev));
+    }
+
+    // Which raid of the night a new record is of: the scheduled raid, the size and the team (both team fields null for a raid with no team), and the id
+    // that says the same. Whether the raid has that size and team is for the app: a lineup can change after the start.
+    function attendanceRunOk(recordId, data) {
+      return data.raidId is string && data.raidId.matches('^[A-Za-z0-9_-]{1,100}$')
+        && data.size is int && data.size in [10, 20, 40]
+        && (data.teamKey == null
+          ? data.teamName == null && recordId == data.raidId + '.' + string(data.size)
+          : data.teamKey is string && data.teamKey.matches('^[a-z0-9-]{1,60}$')
+            && data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 100
+            && recordId == data.raidId + '.' + string(data.size) + '.' + data.teamKey);
     }
 
     function attendanceFieldsOk(data) {
-      return data.keys().hasOnly(['raidDate', 'raidName', 'people', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
-        && data.keys().hasAll(['raidDate', 'raidName', 'people', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
-        && data.people is map
+      return data.people is map
         && data.people.size() <= 150
         && data.rev is int
         && data.updatedBy == request.auth.uid
@@ -1104,26 +1121,31 @@ service cloud.firestore {
         && data.raidName == raid.name;
     }
 
-    function validAttendanceCreate(guildId, raidId) {
+    function validAttendanceCreate(guildId, recordId) {
       let data = request.resource.data;
-      return attendanceFieldsOk(data)
+      let fields = ['raidId', 'size', 'teamKey', 'teamName', 'raidDate', 'raidName', 'people', 'rev', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'];
+      return data.keys().hasOnly(fields) && data.keys().hasAll(fields)
+        && attendanceRunOk(recordId, data)
+        && !exists(attendancePath(guildId, data.raidId))
+        && !exists(attendancePath(guildId, data.raidId + '.' + string(data.size)))
+        && attendanceFieldsOk(data)
         && data.rev == 1
         && data.createdBy == request.auth.uid
         && data.createdAt == request.time
-        && attendanceRaidOk(guildId, raidId, data)
-        && writtenNow(attendanceEntryPath(guildId, raidId, 1));
+        && attendanceRaidOk(guildId, data.raidId, data)
+        && writtenNow(attendanceEntryPath(guildId, recordId, 1));
     }
 
-    function validAttendanceEdit(guildId, raidId) {
+    // A correction changes nothing else: who recorded it, and which raid it is of, stay. (A whole night's record has no raidId: its id is the raid's.)
+    function validAttendanceEdit(guildId, recordId) {
       let before = resource.data;
       let after = request.resource.data;
-      return attendanceFieldsOk(after)
+      return after.diff(before).affectedKeys().hasOnly(['raidDate', 'raidName', 'people', 'rev', 'updatedBy', 'updatedAt'])
+        && attendanceFieldsOk(after)
         && before.rev is int
         && after.rev == before.rev + 1
-        && after.createdBy == before.createdBy
-        && after.createdAt == before.createdAt
-        && attendanceRaidOk(guildId, raidId, after)
-        && writtenNow(attendanceEntryPath(guildId, raidId, after.rev));
+        && attendanceRaidOk(guildId, before.get('raidId', recordId), after)
+        && writtenNow(attendanceEntryPath(guildId, recordId, after.rev));
     }
 
     // One logged field: if the entry lists it as changed, its before and after values must be what the stored record had and has.
@@ -1132,26 +1154,30 @@ service cloud.firestore {
         || (data.before.get(field, null) == oldDoc.get(field, null) && data.after.get(field, null) == newDoc.get(field, null));
     }
 
-    // An entry (id attendance_{raidId}_{rev}) has to describe its record's change truthfully, as validAuditEntry does for loot: 'create' exactly for
+    // An entry (id attendance_{recordId}_{rev}) has to describe its record's change truthfully, as validAuditEntry does for loot: 'create' exactly for
     // the first record (rev 1, nothing stored before), 'edit' for the next revision of a stored one; exactly the fields among raidDate, raidName and
     // people that differ between the record before and after the batch, each with its old and new value; and `item`, the raid's name as it was before
-    // the change (as saved, for the first record). The reason is optional. The record's own rule requires this entry, so each needs the other.
+    // the change (as saved, for the first record). The reason is optional. `raidId` is the scheduled raid's id, by which the app asks for the history, and
+    // `record` the record's id; an entry of a whole night's record has no `record`, because the two are the same. The record's own rule requires this
+    // entry, so each needs the other.
     function validAttendanceEntry(guildId, entryId) {
       let data = request.resource.data;
-      let path = attendancePath(guildId, data.raidId);
+      let recordId = data.get('record', data.raidId);
+      let path = attendancePath(guildId, recordId);
       let creating = data.action == 'create';
       let newDoc = getAfter(path).data;
       let oldDoc = creating ? {} : get(path).data;
       let touched = newDoc.diff(oldDoc).affectedKeys().intersection(['raidDate', 'raidName', 'people'].toSet());
-      return data.keys().hasOnly(['at', 'by', 'byName', 'raidId', 'rev', 'action', 'item', 'changed', 'before', 'after', 'reason'])
+      return data.keys().hasOnly(['at', 'by', 'byName', 'raidId', 'record', 'rev', 'action', 'item', 'changed', 'before', 'after', 'reason'])
         && data.keys().hasAll(['at', 'by', 'byName', 'raidId', 'rev', 'action', 'item', 'changed', 'before', 'after'])
         && data.at == request.time
         && data.by == request.auth.uid
         && data.byName is string && data.byName.size() <= 100
         && data.byName == get(memberPath(guildId, request.auth.uid)).data.get('displayName', '')
         && data.raidId is string && data.raidId.matches('^[A-Za-z0-9_-]{1,100}$')
+        && ('record' in data ? newDoc.raidId == data.raidId : !('raidId' in newDoc))
         && data.rev is int && data.rev >= 1
-        && entryId == 'attendance_' + data.raidId + '_' + string(data.rev)
+        && entryId == 'attendance_' + recordId + '_' + string(data.rev)
         && data.action in ['create', 'edit']
         && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
         && data.item is string && data.item.size() <= 120
@@ -1351,10 +1377,10 @@ service cloud.firestore {
       }
 
       // RAID-005: a raid's attendance and its history, for Guild and Raid Leaders only (see validAttendanceCreate and validAttendanceEntry).
-      match /attendance/{raidId} {
+      match /attendance/{recordId} {
         allow read: if canManageRaid(guildId);
-        allow create: if canManageRaid(guildId) && validAttendanceCreate(guildId, raidId);
-        allow update: if canManageRaid(guildId) && validAttendanceEdit(guildId, raidId);
+        allow create: if canManageRaid(guildId) && validAttendanceCreate(guildId, recordId);
+        allow update: if canManageRaid(guildId) && validAttendanceEdit(guildId, recordId);
         allow delete: if false;
       }
 

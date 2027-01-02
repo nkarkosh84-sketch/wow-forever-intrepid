@@ -13,11 +13,19 @@
 .raid-attendance-raid small { color: #6b786f; font-size: 11px; overflow-wrap: anywhere; }
 .raid-attendance-mark { justify-self: start; padding: 2px 8px; border-radius: 99px; font-size: 10px; font-weight: 700; line-height: 1.4; white-space: nowrap; }
 .raid-attendance-mark-recorded { color: #22603a; background: #e4f3e8; }
-.raid-attendance-mark-open { color: #6e4500; background: #fdf0d5; }
+.raid-attendance-mark-open, .raid-attendance-mark-partly { color: #6e4500; background: #fdf0d5; }
+/* (a mark that lists the night's raids can be long) */
+.raid-attendance-raid .raid-attendance-mark { border-radius: 9px; white-space: normal; overflow-wrap: anywhere; }
 .raid-attendance-pick { margin: 0; padding: 18px var(--inner-pad-x); color: #647268; border: 1px dashed #d3dbd0; border-radius: var(--card-radius); font-size: 11px; }
 .raid-attendance-panel { display: grid; gap: 12px; min-width: 0; padding: var(--card-pad-y) var(--card-pad-x); color: #425148; border: 1px solid #e3e8e0; border-radius: var(--card-radius); background: #fff; }
 .raid-attendance-heading h2 { margin: 0; color: #334b3d; font-size: 14px; overflow-wrap: anywhere; }
 .raid-attendance-heading p { margin: 4px 0 0; color: #7b887f; font-size: 11px; }
+/* The raids of a night that has several: a button each, with whether it is recorded in words. */
+.raid-attendance-runs { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.raid-attendance-run { display: grid; gap: 2px; min-height: 44px; padding: 6px 12px; text-align: left; color: #425148; border: 1px solid #d3dbd0; border-radius: var(--card-radius); background: #fff; font: inherit; cursor: pointer; }
+.raid-attendance-run.selected { border-color: #648b68; background: #f4f8f2; box-shadow: inset 0 -3px #648b68; }
+.raid-attendance-run strong { font-size: 12px; overflow-wrap: anywhere; }
+.raid-attendance-run span { color: #647268; font-size: 11px; }
 .raid-attendance-editor, .raid-attendance-record { display: grid; gap: 12px; min-width: 0; }
 .raid-attendance-editor h3, .raid-attendance-history h3 { margin: 0; color: #334b3d; font-size: 13px; }
 .raid-attendance-record-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -108,7 +116,11 @@
 :root[data-theme='dark'] .raid-attendance-history h3,
 :root[data-theme='dark'] .raid-attendance-group h4 { color: #d1dce8; }
 :root[data-theme='dark'] .raid-attendance-mark-recorded { color: #b6e6c4; background: #1f4030; }
-:root[data-theme='dark'] .raid-attendance-mark-open { color: #ffd69a; background: #46361a; }
+:root[data-theme='dark'] .raid-attendance-mark-open,
+:root[data-theme='dark'] .raid-attendance-mark-partly { color: #ffd69a; background: #46361a; }
+:root[data-theme='dark'] .raid-attendance-run { color: #bfccd9; border-color: #3a4b61; background: #1d2b3d; }
+:root[data-theme='dark'] .raid-attendance-run.selected { border-color: #66826e; background: #203329; box-shadow: inset 0 -3px #8fd6a4; }
+:root[data-theme='dark'] .raid-attendance-run span { color: #aab8c8; }
 :root[data-theme='dark'] .raid-attendance-caution { color: #ffe2b0; border-left-color: #d9a441; background: #3a2e15; }
 :root[data-theme='dark'] .raid-attendance-warning { color: #ffd0c9; border-left-color: #e0675c; background: #3d2020; }
 :root[data-theme='dark'] .raid-attendance-controls select,

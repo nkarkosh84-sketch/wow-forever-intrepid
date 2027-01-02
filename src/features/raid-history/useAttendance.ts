@@ -1,6 +1,7 @@
 // The reads of Raid History's Attendance section (RAID-005), all for Guild and Raid Leaders only (the section is mounted for nobody else). Kept small: one
-// listener for the records of the raids on the list (by date, one query), one for the opened raid's record and one for its history, and the opened
-// raid's starting snapshot read once when it is recorded for the first time. Nothing here runs for every raid.
+// listener for the records of the raids on the list (by date, one query); for the opened raid two for its records, one for its lineups (which teams
+// raided, useScheduledRoster) and one for the history of the record shown; and the opened raid's starting snapshot, read once when one of its raids is
+// recorded for the first time. Nothing here runs for every raid.
 import { useCallback, useEffect, useState } from 'react'
 import { db, guildId } from '../../firebase'
 import { subscribeAttendanceLog, subscribeAttendanceSince, subscribeRaidAttendance } from '../../guildApi'
@@ -15,11 +16,11 @@ export function readErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
-const EMPTY = new Map<string, AttendanceRecord>()
+const EMPTY: AttendanceRecord[] = []
 
-/** The records of raids dated `since` or later, by raid id, for the Recorded and Not recorded marks and the grid; `unreadable` counts those that could not be read. */
+/** The records of raids dated `since` or later, for the Recorded and Not recorded marks and the grid; `unreadable` counts those that could not be read. */
 export function useAttendanceIndex(since: string | null) {
-  const [state, setState] = useState<{ since: string | null; records: Map<string, AttendanceRecord>; unreadable: number; error: string }>({ since: null, records: EMPTY, unreadable: 0, error: '' })
+  const [state, setState] = useState<{ since: string | null; records: AttendanceRecord[]; unreadable: number; error: string }>({ since: null, records: EMPTY, unreadable: 0, error: '' })
   useEffect(() => {
     if (since === null) return
     return subscribeAttendanceSince(since,
@@ -30,27 +31,24 @@ export function useAttendanceIndex(since: string | null) {
   return { records: current ? state.records : EMPTY, unreadable: current ? state.unreadable : 0, loaded: since === null || current, error: current ? state.error : '' }
 }
 
-/** The opened raid's record, live: null until it is recorded. */
+/** The opened scheduled raid's records, live: one for each of its raids that is recorded, or the whole night's. */
 export function useRaidAttendance(raidId: string) {
-  const [state, setState] = useState<{ raidId: string; record: AttendanceRecord | null; error: string }>({ raidId: '', record: null, error: '' })
+  const [state, setState] = useState<{ raidId: string; records: AttendanceRecord[]; error: string }>({ raidId: '', records: EMPTY, error: '' })
   const [retry, setRetry] = useState(0)
   useEffect(() => subscribeRaidAttendance(raidId,
-    (record) => setState({ raidId, record, error: '' }),
-    (error) => setState({ raidId, record: null, error: readErrorMessage(error, "Could not read this raid's attendance.") })), [raidId, retry])
+    (records) => setState({ raidId, records, error: '' }),
+    (error) => setState({ raidId, records: EMPTY, error: readErrorMessage(error, "Could not read this raid's attendance.") })), [raidId, retry])
   const current = state.raidId === raidId
-  return { record: current ? state.record : null, loaded: current, error: current ? state.error : '', retry: () => { setState({ raidId: '', record: null, error: '' }); setRetry((value) => value + 1) } }
+  return { records: current ? state.records : EMPTY, loaded: current, error: current ? state.error : '', retry: () => { setState({ raidId: '', records: EMPTY, error: '' }); setRetry((value) => value + 1) } }
 }
 
-/** The opened raid's history, newest first, while `enabled`. */
-export function useAttendanceLog(raidId: string, enabled: boolean) {
-  const [state, setState] = useState<{ raidId: string; entries: AttendanceLogEntry[]; error: string }>({ raidId: '', entries: [], error: '' })
-  useEffect(() => {
-    if (!enabled) return
-    return subscribeAttendanceLog(raidId,
-      (entries) => setState({ raidId, entries, error: '' }),
-      (error) => setState({ raidId, entries: [], error: readErrorMessage(error, "Could not read this raid's attendance history.") }))
-  }, [raidId, enabled])
-  const current = state.raidId === raidId
+/** The history of one record (`id`) of a scheduled raid, newest first. */
+export function useAttendanceLog(raidId: string, id: string) {
+  const [state, setState] = useState<{ id: string; entries: AttendanceLogEntry[]; error: string }>({ id: '', entries: [], error: '' })
+  useEffect(() => subscribeAttendanceLog(raidId, id,
+    (entries) => setState({ id, entries, error: '' }),
+    (error) => setState({ id, entries: [], error: readErrorMessage(error, "Could not read this raid's attendance history.") })), [raidId, id])
+  const current = state.id === id
   return { entries: current ? state.entries : [], loaded: current, error: current ? state.error : '' }
 }
 

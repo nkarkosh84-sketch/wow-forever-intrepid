@@ -31,7 +31,7 @@ import { auditReason, awardCreateFields, awardEditFields, importedAwardCreateFie
 import { normalizeAward, normalizeDocs, type Normalizer } from './shared/lib/normalize'
 import { raidStartDate } from './shared/lib/raidStart'
 import { isMarkedComplete, raidStartEdit, STARTED_RAID_FIXED_MESSAGE } from './shared/raids/raidCategory'
-import { ATTENDANCE_REASON_MAX, attendanceChange, attendancePeopleProblems, readAttendanceEntry, readAttendanceRecord, type AttendanceLogEntry, type AttendancePeople, type AttendanceRecord } from './shared/raids/attendance'
+import { ATTENDANCE_REASON_MAX, attendanceChange, attendancePeopleProblems, attendanceRecordId, readAttendanceEntry, readAttendanceRecord, type AttendanceLogEntry, type AttendancePeople, type AttendanceRecord, type AttendanceRun } from './shared/raids/attendance'
 import { sameRaidZones } from './shared/raids/zoneSnapshots'
 import { setMembershipRemoved as writeMembershipRemoved } from './shared/members/access'
 import { isReadinessChecklist, normalizeReadiness, readinessSubmission, READINESS_REVIEW_NOTE_MAX, type ReadinessChecklist } from './shared/members/readiness'
@@ -958,17 +958,19 @@ export function subscribeAuditLog(max: number, onData: (entries: AuditEntry[]) =
   )
 }
 
-// ---- Attendance (RAID-005): one record per raid (`attendance/{raidId}`) and its history (`attendanceLog/attendance_{raidId}_{rev}`), for Guild and Raid
+// ---- Attendance (RAID-005): one record for each raid of a scheduled raid (`attendance/{raidId}.{size}.{teamKey}`, the 40 and the 20 apart; a record from
+// before that is `attendance/{raidId}` and covers the whole night) and its history (`attendanceLog/attendance_{record id}_{rev}`), for Guild and Raid
 // Leaders only. A save is one batch of the record and its entry; the rules accept neither without the other and check that the entry tells the truth,
 // but they cannot look inside `people`, so every row is checked here first. Only Raid History's Attendance view calls these, and it is mounted only for
 // a Guild or Raid Leader (never in a VIEW AS Member preview); the rules refuse everyone else.
 
 /**
  * Saves a raid's attendance with its history entry, in one batch: the first record (`stored` null) or a correction of `stored`, the record as the editor
- * started from it (the rules refuse the save if someone else saved since). The record carries the raid's date and name as they are now. A Late row a
- * correction leaves at the step it was saved with may keep the credit it was saved with. Returns the revision written.
+ * started from it (the rules refuse the save if someone else saved since). `run` says which raid of the night it is, and is null only when a whole night's
+ * record is corrected: the rules take no new one. The record carries the raid's date and name as they are now. A Late row a correction leaves at the step it
+ * was saved with may keep the credit it was saved with. Returns the revision written.
  */
-export async function saveRaidAttendance(raid: RaidRecord, stored: AttendanceRecord | null, people: AttendancePeople, who: AuditWho, reason?: string) {
+export async function saveRaidAttendance(raid: RaidRecord, run: AttendanceRun | null, stored: AttendanceRecord | null, people: AttendancePeople, who: AuditWho, reason?: string) {
   const problems = attendancePeopleProblems(people, stored?.people)
   if (problems.length) throw new Error(problems[0])
   const why = reason?.trim() ?? ''
@@ -977,55 +979,70 @@ export async function saveRaidAttendance(raid: RaidRecord, stored: AttendanceRec
   const change = attendanceChange(stored, next)
   if (!change) throw new Error('Nothing was changed.')
   const database = requireDb()
-  const record = doc(database, 'guilds', guildId, 'attendance', raid.id)
+  const id = attendanceRecordId(raid.id, run)
+  const record = doc(database, 'guilds', guildId, 'attendance', id)
   const batch = writeBatch(database)
   if (stored) batch.update(record, { ...next, rev: change.rev, updatedBy: who.uid, updatedAt: serverTimestamp() })
-  else batch.set(record, { ...next, rev: 1, createdBy: who.uid, createdAt: serverTimestamp(), updatedBy: who.uid, updatedAt: serverTimestamp() })
-  batch.set(doc(database, 'guilds', guildId, 'attendanceLog', `attendance_${raid.id}_${change.rev}`), {
-    at: serverTimestamp(), by: who.uid, byName: who.displayName, raidId: raid.id, ...change, ...(why ? { reason: why } : {}),
+  else {
+    if (!run) throw new Error('Pick which raid of the night this is.')
+    batch.set(record, { ...next, raidId: raid.id, size: run.size, teamKey: run.teamKey, teamName: run.teamName, rev: 1, createdBy: who.uid, createdAt: serverTimestamp(), updatedBy: who.uid, updatedAt: serverTimestamp() })
+  }
+  batch.set(doc(database, 'guilds', guildId, 'attendanceLog', `attendance_${id}_${change.rev}`), {
+    at: serverTimestamp(), by: who.uid, byName: who.displayName, raidId: raid.id, ...(run ? { record: id } : {}), ...change, ...(why ? { reason: why } : {}),
   })
   await batch.commit()
   return change.rev
 }
 
-/** The attendance records of raids dated `date` or later, live, by raid id (one listener for Raid History's list of raids). */
-export function subscribeAttendanceSince(date: string, onData: (records: Map<string, AttendanceRecord>, unreadable: number) => void, onError: (error: Error) => void) {
+/** The attendance records of raids dated `date` or later, live (one listener for Raid History's list of raids). */
+export function subscribeAttendanceSince(date: string, onData: (records: AttendanceRecord[], unreadable: number) => void, onError: (error: Error) => void) {
   return onSnapshot(
     query(guildCollection('attendance'), where('raidDate', '>=', date)),
     (snapshot) => {
-      const records = new Map<string, AttendanceRecord>()
-      let unreadable = 0
-      for (const entry of snapshot.docs) {
-        const record = readAttendanceRecord(entry.id, entry.data({ serverTimestamps: 'estimate' }))
-        if (record) records.set(entry.id, record)
-        else unreadable += 1
-      }
-      onData(records, unreadable)
+      const records = snapshot.docs.flatMap((entry) => readAttendanceRecord(entry.id, entry.data({ serverTimestamps: 'estimate' })) ?? [])
+      onData(records, snapshot.size - records.length)
     },
     (error) => onError(error),
   )
 }
 
-/** One raid's attendance record, live: null until it is recorded. A stored record the app cannot read is an error, never "not recorded". */
-export function subscribeRaidAttendance(raidId: string, onData: (record: AttendanceRecord | null) => void, onError: (error: Error) => void) {
-  return onSnapshot(
-    doc(requireDb(), 'guilds', guildId, 'attendance', raidId),
-    (snapshot) => {
-      if (!snapshot.exists()) { onData(null); return }
-      const record = readAttendanceRecord(raidId, snapshot.data({ serverTimestamps: 'estimate' }))
-      if (record) onData(record)
-      else onError(new Error("This raid's attendance record could not be read."))
-    },
-    (error) => onError(error),
-  )
+/**
+ * Every attendance record of one scheduled raid, live: none until something is recorded. Two listeners, because a whole night's record has the raid's id and
+ * no raidId field. A stored record the app cannot read is an error, never "not recorded".
+ */
+export function subscribeRaidAttendance(raidId: string, onData: (records: AttendanceRecord[]) => void, onError: (error: Error) => void) {
+  let night: AttendanceRecord[] | null = null
+  let runs: AttendanceRecord[] | null = null
+  const read = (id: string, data: unknown) => {
+    const record = readAttendanceRecord(id, data)
+    if (!record) onError(new Error("This raid's attendance record could not be read."))
+    return record
+  }
+  const tell = () => { if (night && runs) onData([...night, ...runs]) }
+  const stops = [
+    onSnapshot(doc(requireDb(), 'guilds', guildId, 'attendance', raidId), (snapshot) => {
+      const record = snapshot.exists() ? read(raidId, snapshot.data({ serverTimestamps: 'estimate' })) : null
+      if (snapshot.exists() && !record) return
+      night = record ? [record] : []
+      tell()
+    }, (error) => onError(error)),
+    onSnapshot(query(guildCollection('attendance'), where('raidId', '==', raidId)), (snapshot) => {
+      const records = snapshot.docs.map((entry) => read(entry.id, entry.data({ serverTimestamps: 'estimate' })))
+      if (records.includes(null)) return
+      runs = records.flatMap((record) => record ?? [])
+      tell()
+    }, (error) => onError(error)),
+  ]
+  return () => stops.forEach((stop) => stop())
 }
 
-/** One raid's attendance history, live, newest first. */
-export function subscribeAttendanceLog(raidId: string, onData: (entries: AttendanceLogEntry[]) => void, onError: (error: Error) => void) {
+/** One record's history, live, newest first (`record`: its id; the entries are asked for by the scheduled raid). */
+export function subscribeAttendanceLog(raidId: string, record: string, onData: (entries: AttendanceLogEntry[]) => void, onError: (error: Error) => void) {
   return onSnapshot(
     query(guildCollection('attendanceLog'), where('raidId', '==', raidId)),
     (snapshot) => onData(snapshot.docs
-      .flatMap((entry) => { const read = readAttendanceEntry(entry.id, entry.data({ serverTimestamps: 'estimate' })); return read ? [read] : [] })
+      .flatMap((entry) => readAttendanceEntry(entry.id, entry.data({ serverTimestamps: 'estimate' })) ?? [])
+      .filter((entry) => entry.record === record)
       .sort((left, right) => right.rev - left.rev)),
     (error) => onError(error),
   )

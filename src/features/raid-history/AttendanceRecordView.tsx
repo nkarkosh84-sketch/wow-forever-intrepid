@@ -8,7 +8,7 @@ import { useAttendanceLog } from './useAttendance'
 
 /** A raid's saved attendance, grouped by role, with Edit attendance and the raid's history: who saved, when, why, and per person what changed. */
 export function AttendanceRecordView({ raid, record, ctx, onEdit }: { raid: RaidRecord; record: AttendanceRecord; ctx: TabContext; onEdit: () => void }) {
-  const history = useAttendanceLog(raid.id, true)
+  const history = useAttendanceLog(raid.id, record.id)
   const rows = rowsFromRecord(record)
   const groups = groupByRole(rows)
   const counts = attendanceCounts(rows)
@@ -35,7 +35,7 @@ export function AttendanceRecordView({ raid, record, ctx, onEdit }: { raid: Raid
           const detail = [row.characterName !== row.name ? row.characterName : '', [row.className, row.specialization].filter(Boolean).join(', ')].filter(Boolean).join(' · ')
           const unconfirmed = isBenchCategory(row.category) && !row.ready
           return <li key={row.key} className={`raid-attendance-row raid-attendance-row-${row.category}`}>
-            <div className="raid-attendance-who"><strong>{row.name}</strong>{detail && <small>{detail}</small>}</div>
+            <div className="raid-attendance-who"><strong>{row.name}</strong>{detail && <small>{detail}</small>}{row.seen && <small className="raid-attendance-seen">{row.seen}</small>}</div>
             <span className={`raid-attendance-chip raid-attendance-chip-${row.category}${unconfirmed ? ' raid-attendance-chip-unconfirmed' : ''}`}>{attendanceCellText({ ...row, credit: editorRowCredit(row) })}</span>
           </li>
         })}

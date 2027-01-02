@@ -1,8 +1,8 @@
-// The attendance prefill (features/raid-history/attendancePrefill.ts, RAID-005): what a raid's starting snapshot suggests for each person, in the order the
-// plan gives. Every name and id here is invented: this repository is public.
+// The attendance prefill (features/raid-history/attendancePrefill.ts, RAID-005): what a night's starting snapshot suggests for each person in each of its
+// raids, in the order the plan gives. Every name and id here is invented: this repository is public.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { prefillAttendance, unplacedCount, type PrefillAccount, type PrefillCharacter } from '../../src/features/raid-history/attendancePrefill.ts'
+import { prefillAttendance, unplacedCount, type PrefillAccount, type PrefillCharacter, type PrefillRun } from '../../src/features/raid-history/attendancePrefill.ts'
 import { rowsToPeople } from '../../src/features/raid-history/attendanceRows.ts'
 import { attendancePeopleProblems } from '../../src/shared/raids/attendance.ts'
 
@@ -54,31 +54,39 @@ const accounts: PrefillAccount[] = [
 const roster = [
   { id: 'char-k', name: 'Briar', className: 'Paladin', specialization: 'Holy', role: 'Healer' as const },
 ]
-const rows = prefillAttendance({ characters, accounts }, roster, new Map([['uid-o', 'Neven Ward']]))
-const byKey = new Map(rows.map((row) => [row.key, row]))
-const summary = (key: string) => {
-  const row = byKey.get(key)
+// The night's raids in the order the page lists them, the 40 first.
+const RUNS: PrefillRun[] = ([[40, 'brown'], [20, 'green'], [20, 'pink'], [10, 'blue'], [10, 'yellow'], [10, 'red'], [10, 'white']] as const)
+  .map(([size, teamKey], index) => ({ size, teamKey, first: index === 0 }))
+const rowsOf = (run: PrefillRun) => prefillAttendance({ characters, accounts }, roster, run, new Map([['uid-o', 'Neven Ward']]))
+const runOf = (teamKey: string) => RUNS.find((run) => run.teamKey === teamKey)!
+const rows = rowsOf(runOf('brown'))
+/** Everything the night's raids list, one after another: somebody on two teams is there twice, and so is a bench two teams share. */
+const all = RUNS.flatMap(rowsOf)
+const summary = (key: string, teamKey = 'brown') => {
+  const row = rowsOf(runOf(teamKey)).find((entry) => entry.key === key)
   return row ? [row.category, row.characterId, row.name] : null
 }
+const one = (key: string) => all.find((row) => row.key === key)
 
 describe('the prefill, in the order of the plan', () => {
-  test('placed in a team of any lineup: In', () => {
-    assert.deepEqual(summary('uid:uid-a'), ['in', 'char-a', 'Jorren Ashvale'])
+  test("placed in this raid's team: In", () => {
+    assert.deepEqual(summary('uid:uid-a', 'blue'), ['in', 'char-a', 'Jorren Ashvale'])
   })
 
   test('placed and signed up Late: Late, with no step until the leader picks one', () => {
-    assert.deepEqual(summary('uid:uid-b'), ['late', 'char-b', 'Garrick Vole'])
-    assert.equal(byKey.get('uid:uid-b')?.lateStep, null)
+    assert.deepEqual(summary('uid:uid-b', 'red'), ['late', 'char-b', 'Garrick Vole'])
+    assert.equal(one('uid:uid-b')?.lateStep, null)
   })
 
-  test("otherwise on a lineup's bench: Bench (guild), not ticked ready", () => {
-    assert.deepEqual(summary('uid:uid-c'), ['bench-guild', 'char-c', 'Mirelle Dunmore'])
-    assert.equal(byKey.get('uid:uid-c')?.ready, false)
+  test('otherwise on the bench of its size: Bench (guild), not ticked ready, with every team that could have used them', () => {
+    for (const team of ['blue', 'yellow', 'red', 'white']) assert.deepEqual(summary('uid:uid-c', team), ['bench-guild', 'char-c', 'Mirelle Dunmore'], team)
+    for (const team of ['brown', 'green', 'pink']) assert.equal(summary('uid:uid-c', team), null, team)
+    assert.equal(one('uid:uid-c')?.ready, false)
   })
 
   test('otherwise signed up Bench: Bench (self), not ticked ready', () => {
     assert.deepEqual(summary('uid:uid-d'), ['bench-self', 'char-d', 'Tamsin Reed'])
-    assert.equal(byKey.get('uid:uid-d')?.ready, false)
+    assert.equal(one('uid:uid-d')?.ready, false)
   })
 
   test('otherwise signed up Absent: Absent, scheduled', () => {
@@ -102,7 +110,8 @@ describe('the prefill, in the order of the plan', () => {
   test('counts the rows suggested only for want of a place in the lineup, not those a leader benched', () => {
     // Kestrel and Perrin (signed up), Quilla (no response); Mirelle was put on the bench.
     assert.equal(unplacedCount(rows, characters), 3)
-    assert.equal(unplacedCount(rows.filter((row) => row.characterId === 'char-c'), characters), 0)
+    const benched = rowsOf(runOf('blue')).filter((row) => row.category === 'bench-guild')
+    assert.deepEqual([benched.length, unplacedCount(benched, characters)], [1, 0])
   })
 
   test('being placed wins over an Absent sign-up', () => {
@@ -110,38 +119,81 @@ describe('the prefill, in the order of the plan', () => {
   })
 
   test('nobody else is listed', () => {
-    assert.deepEqual(rows.map((row) => row.key).sort(), [
+    assert.deepEqual([...new Set(all.map((row) => row.key))].sort(), [
       'char:char-i', 'char:char-k', 'uid:uid-a', 'uid:uid-b', 'uid:uid-c', 'uid:uid-d', 'uid:uid-e', 'uid:uid-f', 'uid:uid-g', 'uid:uid-h', 'uid:uid-l', 'uid:uid-m', 'uid:uid-o', 'uid:uid-p',
     ])
   })
 })
 
+describe('each raid of the night has its own people', () => {
+  const keys = (list: { key: string }[]) => list.map((row) => row.key).sort()
+
+  test("the first raid lists its team and everybody with no place that night; the others only their team and their size's bench", () => {
+    assert.deepEqual(keys(rows), ['uid:uid-d', 'uid:uid-e', 'uid:uid-f', 'uid:uid-g', 'uid:uid-h', 'uid:uid-m', 'uid:uid-p'])
+    assert.deepEqual(keys(rowsOf(runOf('green'))), ['char:char-i'])
+    assert.deepEqual(keys(rowsOf(runOf('blue'))), ['uid:uid-a', 'uid:uid-c'])
+  })
+
+  test('somebody only on the 40 is not in a 20, and somebody only on a 20 is not in the 40', () => {
+    assert.equal(summary('uid:uid-m', 'green'), null)
+    assert.equal(summary('uid:uid-o', 'brown'), null)
+  })
+
+  const night = [
+    character('char-a', 'Jorren', { accountUid: 'uid-a', placements: [team(40, 'brown'), team(20, 'green')] }),
+    character('char-b', 'Garrick', { accountUid: 'uid-b', placements: [team(40, 'brown'), bench(20)] }),
+    character('char-c', 'Mirelle', { accountUid: 'uid-c', placements: [team(20, 'pink')] }),
+    character('char-c2', 'Pell', { mainId: 'char-c', placements: [bench(20)] }),
+    character('char-d', 'Tamsin', { accountUid: 'uid-d', placements: [team(20, 'green')] }),
+    character('char-d2', 'Orla', { mainId: 'char-d', placements: [team(20, 'pink')] }),
+  ]
+  const people = [
+    invited('uid-a', 'Jorren Ashvale', 'char-a', { characterId: 'char-a', status: 'accept' }), invited('uid-b', 'Garrick Vole', 'char-b'),
+    invited('uid-c', 'Mirelle Dunmore', 'char-c'), invited('uid-d', 'Tamsin Reed', 'char-d'),
+  ]
+  const marks = (run: PrefillRun) => Object.fromEntries(prefillAttendance({ characters: night, accounts: people }, [], run).map((row) => [row.name, `${row.category} ${row.characterId}`]))
+
+  test('somebody in the 40 and a 20 is in both', () => {
+    assert.deepEqual(marks({ size: 40, teamKey: 'brown', first: true }), { 'Jorren Ashvale': 'in char-a', 'Garrick Vole': 'in char-b' })
+    assert.equal(marks({ size: 20, teamKey: 'green', first: false })['Jorren Ashvale'], 'in char-a')
+  })
+
+  test("a bench is the other team's only for somebody not raiding with it: an alt on the bench does not bench its main's owner", () => {
+    assert.deepEqual(marks({ size: 20, teamKey: 'green', first: false }), { 'Jorren Ashvale': 'in char-a', 'Garrick Vole': 'bench-guild char-b', 'Tamsin Reed': 'in char-d' })
+    assert.deepEqual(marks({ size: 20, teamKey: 'pink', first: false }), { 'Garrick Vole': 'bench-guild char-b', 'Mirelle Dunmore': 'in char-c', 'Tamsin Reed': 'in char-d2' })
+  })
+
+  test('a raid with no team lists everybody placed in its size', () => {
+    assert.deepEqual(Object.keys(marks({ size: 20, teamKey: null, first: true })).sort(), ['Garrick Vole', 'Jorren Ashvale', 'Mirelle Dunmore', 'Tamsin Reed'])
+  })
+})
+
 describe('who a row is', () => {
   test('an unlinked character is its own person, by its name', () => {
-    assert.deepEqual(summary('char:char-i'), ['in', 'char-i', 'Moss'])
+    assert.deepEqual(summary('char:char-i', 'green'), ['in', 'char-i', 'Moss'])
   })
 
   test("an unlinked alt counts toward its main, under the main's name, playing the alt", () => {
-    assert.deepEqual(summary('char:char-k'), ['in', 'char-j', 'Briar'])
+    assert.deepEqual(summary('char:char-k', 'white'), ['in', 'char-j', 'Briar'])
   })
 
   test("an alt counts toward its main's account", () => {
-    assert.deepEqual(summary('uid:uid-l'), ['in', 'char-l2', 'Aldric Stone'])
+    assert.deepEqual(summary('uid:uid-l', 'yellow'), ['in', 'char-l2', 'Aldric Stone'])
   })
 
   test("a placed character whose account is not in the snapshot takes a name the viewer can read, else the main's", () => {
-    assert.deepEqual(summary('uid:uid-o'), ['in', 'char-o', 'Neven Ward'])
-    const without = prefillAttendance({ characters, accounts }, roster)
+    assert.deepEqual(summary('uid:uid-o', 'pink'), ['in', 'char-o', 'Neven Ward'])
+    const without = prefillAttendance({ characters, accounts }, roster, runOf('pink'))
     assert.equal(without.find((row) => row.key === 'uid:uid-o')?.name, 'Neven')
   })
 
   test('an account with no display name is named after its character, and a role that is not one of the four is none', () => {
-    assert.equal(byKey.get('uid:uid-p')?.name, 'Selene')
-    assert.equal(byKey.get('uid:uid-p')?.role, null)
+    assert.equal(one('uid:uid-p')?.name, 'Selene')
+    assert.equal(one('uid:uid-p')?.role, null)
   })
 
   test('each row carries the character played: name, class, spec and role', () => {
-    const row = byKey.get('uid:uid-c')
+    const row = one('uid:uid-c')
     assert.deepEqual([row?.characterName, row?.className, row?.specialization, row?.role], ['Mirelle', 'Warrior', 'Protection', 'Healer'])
   })
 })
@@ -152,8 +204,9 @@ describe('the prefill and saving', () => {
   })
 
   test('a Late row cannot be saved until it has a step; then every row is one the validator accepts', () => {
-    assert.deepEqual(rowsToPeople(rows).missingStep, ['Garrick Vole'])
-    const stepped = rows.map((row) => row.category === 'late' ? { ...row, lateStep: '15-60' as const } : row)
+    const night = [...new Map(all.map((row) => [row.key, row])).values()]
+    assert.deepEqual(rowsToPeople(night).missingStep, ['Garrick Vole'])
+    const stepped = night.map((row) => row.category === 'late' ? { ...row, lateStep: '15-60' as const } : row)
     const { people, missingStep } = rowsToPeople(stepped)
     assert.deepEqual(missingStep, [])
     assert.deepEqual(attendancePeopleProblems(people), [])
@@ -162,6 +215,6 @@ describe('the prefill and saving', () => {
   })
 
   test('an empty snapshot suggests nobody', () => {
-    assert.deepEqual(prefillAttendance({ characters: [], accounts: [] }, []), [])
+    assert.deepEqual(prefillAttendance({ characters: [], accounts: [] }, [], runOf('brown')), [])
   })
 })

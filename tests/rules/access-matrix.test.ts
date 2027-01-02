@@ -39,7 +39,7 @@ import {
 } from './support/fixtures.ts'
 import { asAdmin, dbFor, expectAllowed, expectDenied, guildCollection, guildDoc, outcomeOf, resetData, setUpGuildEmulator } from './support/harness.ts'
 import { createAward, createPriority, deletePriority, editPriority, type Staff } from './support/audit.ts'
-import { STARTED, attendancePeople, saveAttendance, seedRaid, startedRaidDoc, storeAttendance } from './support/attendance.ts'
+import { RECORD, STARTED, attendancePeople, saveAttendance, seedRaid, startedRaidDoc, storeAttendance } from './support/attendance.ts'
 
 setUpGuildEmulator()
 
@@ -205,25 +205,25 @@ defineMatrix('testAwards', [
   { op: 'delete', what: 'delete a test award', allow: RAID_STAFF, arrange: savedTest, run: (db) => deleteDoc(guildDoc(db, `testAwards/${TEST_ID}`)) },
 ])
 
-// match /attendance/{raidId} and /attendanceLog/{entryId}  (RAID-005)
+// match /attendance/{recordId} and /attendanceLog/{entryId}  (RAID-005)
 // Only Guild and Raid Leaders can read a raid's attendance or its history: a record holds everyone's. They record a started raid and correct it, each
 // time with its entry in the same batch (attendance.test.ts). Nobody deletes a record, and nobody changes or deletes an entry.
 const recordedRaid = async () => { await seedRaid(STARTED, startedRaidDoc()); await storeAttendance() }
 
 defineMatrix('attendance', [
-  { op: 'get', what: "read a raid's attendance", allow: RAID_STAFF, arrange: recordedRaid, run: (db) => getDoc(guildDoc(db, `attendance/${STARTED}`)) },
+  { op: 'get', what: "read a raid's attendance", allow: RAID_STAFF, arrange: recordedRaid, run: (db) => getDoc(guildDoc(db, `attendance/${RECORD}`)) },
   { op: 'list', what: 'list the attendance records', allow: RAID_STAFF, arrange: recordedRaid, run: (db) => getDocs(guildCollection(db, 'attendance')) },
   { op: 'create', what: 'record a started raid with its entry', allow: RAID_STAFF, arrange: () => seedRaid(STARTED, startedRaidDoc()), run: (db, who) => saveAttendance(db, who) },
   { op: 'update', what: 'correct a record with its entry', allow: RAID_STAFF, arrange: recordedRaid, run: (db, who) => saveAttendance(db, who, { people: attendancePeople(4) }) },
-  { op: 'delete', what: 'delete a record', allow: 'nobody', arrange: recordedRaid, run: (db) => deleteDoc(guildDoc(db, `attendance/${STARTED}`)) },
+  { op: 'delete', what: 'delete a record', allow: 'nobody', arrange: recordedRaid, run: (db) => deleteDoc(guildDoc(db, `attendance/${RECORD}`)) },
 ])
 
 defineMatrix('attendanceLog', [
-  { op: 'get', what: 'read an attendance entry', allow: RAID_STAFF, arrange: recordedRaid, run: (db) => getDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`)) },
+  { op: 'get', what: 'read an attendance entry', allow: RAID_STAFF, arrange: recordedRaid, run: (db) => getDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`)) },
   { op: 'list', what: 'list the attendance history', allow: RAID_STAFF, arrange: recordedRaid, run: (db) => getDocs(guildCollection(db, 'attendanceLog')) },
   { op: 'create', what: 'write an entry with the record it describes', allow: RAID_STAFF, arrange: recordedRaid, run: (db, who) => saveAttendance(db, who, { people: attendancePeople(2) }) },
-  { op: 'update', what: 'change an entry', allow: 'nobody', arrange: recordedRaid, run: (db) => updateDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`), { reason: 'rewritten' }) },
-  { op: 'delete', what: 'delete an entry', allow: 'nobody', arrange: recordedRaid, run: (db) => deleteDoc(guildDoc(db, `attendanceLog/attendance_${STARTED}_1`)) },
+  { op: 'update', what: 'change an entry', allow: 'nobody', arrange: recordedRaid, run: (db) => updateDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`), { reason: 'rewritten' }) },
+  { op: 'delete', what: 'delete an entry', allow: 'nobody', arrange: recordedRaid, run: (db) => deleteDoc(guildDoc(db, `attendanceLog/attendance_${RECORD}_1`)) },
 ])
 
 // match /joinRequests/{userId}

@@ -33,7 +33,7 @@ describe('the raids listed', () => {
 })
 
 const editorRow = (overrides: Partial<EditorRow> = {}): EditorRow => ({
-  key: 'uid:uid-a', name: 'Jorren Ashvale', category: 'in', lateStep: null, ready: false, characterId: 'char-a', characterName: 'Jorren', className: 'Warrior', specialization: 'Protection', role: 'Tank', savedLate: null,
+  key: 'uid:uid-a', name: 'Jorren Ashvale', category: 'in', lateStep: null, ready: false, characterId: 'char-a', characterName: 'Jorren', className: 'Warrior', specialization: 'Protection', role: 'Tank', savedLate: null, seen: null,
   ...overrides,
 })
 
@@ -63,7 +63,7 @@ describe('the rows of the editor', () => {
   })
 
   test('a stored record reads back into the same rows', () => {
-    const rows = [editorRow(), editorRow({ key: 'char:char-z', name: 'Moss', category: 'bench-guild', ready: false, role: null, className: null, specialization: null })]
+    const rows = [editorRow({ seen: 'left after Invented Boss' }), editorRow({ key: 'char:char-z', name: 'Moss', category: 'bench-guild', ready: false, role: null, className: null, specialization: null })]
     const record = readAttendanceRecord('raid-1', { raidDate: '2026-12-09', raidName: 'Invented Night', people: rowsToPeople(rows).people, rev: 1 })
     assert.ok(record)
     assert.deepEqual(rowsFromRecord(record), rows)

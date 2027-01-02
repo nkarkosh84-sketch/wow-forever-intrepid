@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import {
   ATTENDANCE_CATEGORIES,
+  ATTENDANCE_SEEN_MAX,
   attendanceCategoryLabel,
   attendanceCellText,
   attendanceChange,
@@ -12,7 +13,9 @@ import {
   attendancePeopleProblems,
   attendancePercent,
   attendancePercentText,
+  attendanceRecordId,
   attendanceRowProblem,
+  countedPeople,
   creditText,
   LATE_CREDIT,
   LATE_STEPS,
@@ -24,10 +27,12 @@ import {
   readAttendanceEntry,
   readAttendanceRecord,
   readAttendanceRow,
+  runLabel,
   sameValue,
   type AttendanceFigureRecord,
   type AttendancePeople,
   type AttendanceRow,
+  type AttendanceRun,
 } from '../../src/shared/raids/attendance.ts'
 
 const row = (overrides: Partial<AttendanceRow> = {}): AttendanceRow => ({
@@ -268,6 +273,71 @@ describe('stored documents', () => {
     assert.deepEqual(entry?.changed, ['people'])
     assert.equal(entry?.reason, 'Came late')
     assert.equal(readAttendanceEntry('x', { raidId: 'raid-1', rev: 1, action: 'delete', changed: [], before: {}, after: {} }), null)
+  })
+})
+
+describe('the record of one raid of a night', () => {
+  const green: AttendanceRun = { size: 20, teamKey: 'green', teamName: 'Green Team' }
+  const noTeam: AttendanceRun = { size: 40, teamKey: null, teamName: null }
+  const stored = { raidDate: '2026-12-09', raidName: 'Invented Night', people: { 'uid:uid-a': row() }, rev: 1 }
+
+  test('its id is the scheduled raid, the size and the team; a whole night has the raid alone', () => {
+    assert.equal(attendanceRecordId('raid-1', green), 'raid-1.20.green')
+    assert.equal(attendanceRecordId('raid-1', noTeam), 'raid-1.40')
+    assert.equal(attendanceRecordId('raid-1', null), 'raid-1')
+    assert.deepEqual([green, noTeam].map(runLabel), ['20-player, Green Team', '40-player'])
+  })
+
+  test('reads back as that raid, and a whole night as no raid in particular', () => {
+    const record = readAttendanceRecord('raid-1.20.green', { ...stored, raidId: 'raid-1', ...green })
+    assert.deepEqual([record?.id, record?.raidId, record?.run], ['raid-1.20.green', 'raid-1', green])
+    assert.deepEqual(readAttendanceRecord('raid-1.40', { ...stored, raidId: 'raid-1', ...noTeam })?.run, noTeam)
+    const night = readAttendanceRecord('raid-1', stored)
+    assert.deepEqual([night?.id, night?.raidId, night?.run], ['raid-1', 'raid-1', null])
+  })
+
+  test('a record whose raid cannot be read is not taken for a whole night', () => {
+    assert.equal(readAttendanceRecord('raid-1.25', { ...stored, raidId: 'raid-1', size: 25, teamKey: null, teamName: null }), null)
+    assert.equal(readAttendanceRecord('raid-1.20.green', { ...stored, raidId: 'raid-1', size: 20, teamKey: 'green', teamName: null }), null)
+  })
+
+  test('somebody on the bench two teams of a size share is counted once, and an In always stays', () => {
+    const person = (category: AttendanceRow['category'], ready?: boolean) => row({ category, ...(ready === undefined ? {} : { ready }), credit: attendanceCredit(category, undefined, ready) ?? 0 })
+    const counted = (...records: [number | null, AttendanceRow][]) => countedPeople(records.map(([size, one]) => ({ size, people: { 'uid:a': one } }))).map((people) => people['uid:a']?.category ?? null)
+    assert.deepEqual(counted([20, person('bench-guild', true)], [20, person('bench-guild', true)]), ['bench-guild', null])
+    assert.deepEqual(counted([20, person('bench-guild', false)], [20, person('bench-guild', true)]), [null, 'bench-guild'], 'the one they were ready for')
+    assert.deepEqual(counted([20, person('bench-guild', true)], [20, person('in')]), [null, 'in'])
+    assert.deepEqual(counted([20, person('bench-guild', true)], [20, person('absent-last-minute')]), [null, 'absent-last-minute'], 'their own team is what they are held to')
+    assert.deepEqual(counted([40, person('bench-guild', true)], [20, person('bench-guild', true)]), ['bench-guild', 'bench-guild'], 'the 40 and the 20 are two raids')
+    assert.deepEqual(counted([20, person('in')], [20, person('in')]), ['in', 'in'], 'a main in one 20 and an alt in the other raided twice')
+    assert.deepEqual(counted([20, person('bench-guild', true)], [20, person('not-counted')]), ['bench-guild', 'not-counted'])
+  })
+
+  test('somebody moved to the other team of a size is not missed from their own, and somebody who came to neither or only to the 40 is', () => {
+    const person = (category: AttendanceRow['category'], lateStep?: AttendanceRow['lateStep']) => row({ category, ...(lateStep ? { lateStep } : {}), credit: attendanceCredit(category, lateStep) ?? 0 })
+    const counted = (...records: [number | null, AttendanceRow][]) => countedPeople(records.map(([size, one]) => ({ size, people: { 'uid:a': one } }))).map((people) => people['uid:a']?.category ?? null)
+    assert.deepEqual(counted([20, person('absent-last-minute')], [20, person('in')]), [null, 'in'])
+    assert.deepEqual(counted([20, person('late', 'over-60')], [20, person('absent-scheduled')]), ['late', null])
+    assert.deepEqual(counted([20, person('absent-last-minute')], [20, person('absent-scheduled')]), ['absent-last-minute', 'absent-scheduled'])
+    assert.deepEqual(counted([40, person('in')], [20, person('absent-last-minute')]), ['in', 'absent-last-minute'])
+    assert.deepEqual(counted([20, person('absent-last-minute')], [20, person('not-counted')]), ['absent-last-minute', 'not-counted'])
+  })
+})
+
+describe('what the addon saw', () => {
+  test('is a short note on a row, kept as it is, and nothing else', () => {
+    const noted = row({ seen: 'left after Invented Boss' })
+    assert.equal(attendanceRowProblem('uid:uid-a', noted), null)
+    assert.deepEqual(readAttendanceRow('uid:uid-a', noted), noted)
+    assert.equal(attendanceRowProblem('uid:uid-a', row({ seen: 'x'.repeat(ATTENDANCE_SEEN_MAX) })), null)
+    for (const seen of ['', 'x'.repeat(ATTENDANCE_SEEN_MAX + 1), 5, null]) assert.ok(attendanceRowProblem('uid:uid-a', { ...row(), seen } as AttendanceRow), JSON.stringify(seen)?.slice(0, 20))
+  })
+
+  test('changes no credit, and the history says it', () => {
+    const before = { 'uid:a': row() }
+    const after = { 'uid:a': row({ seen: 'left after Invented Boss' }) }
+    assert.deepEqual(peopleChanges(before, after).map(personChangeText), ['Jorren Ashvale: addon: left after Invented Boss'])
+    assert.deepEqual(peopleChanges(after, before).map(personChangeText), ['Jorren Ashvale: addon note taken off (was "left after Invented Boss")'])
   })
 })
 

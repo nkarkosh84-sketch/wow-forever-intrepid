@@ -3,7 +3,7 @@
 // app writes; a test overrides one part to see what the rules do with it. If saveRaidAttendance changes how it builds the batch, change it here too.
 // Every name and uid here is invented: this repository is public.
 import { serverTimestamp, setDoc, Timestamp, writeBatch, type DocumentData, type Firestore } from 'firebase/firestore'
-import { attendanceChange, readAttendanceRecord, type AttendancePeople, type AttendanceRow } from '../../../src/shared/raids/attendance.ts'
+import { attendanceChange, attendanceRecordId, readAttendanceRecord, type AttendancePeople, type AttendanceRow, type AttendanceRun } from '../../../src/shared/raids/attendance.ts'
 import { UID, displayNameOf, raidDoc, uidOf, type Persona } from './fixtures.ts'
 import { asAdmin, guildDoc, stored } from './harness.ts'
 
@@ -11,6 +11,9 @@ import { asAdmin, guildDoc, stored } from './harness.ts'
 export const STARTED = 'raid-started'
 export const STARTED_NAME = 'Invented Raid Night'
 export const STARTED_DATE = '2026-10-30'
+/** Which of that night's raids the tests record, unless they say another: the 40. And the id of its record. */
+export const RUN: AttendanceRun = { size: 40, teamKey: 'brown', teamName: 'Invented Brown Team' }
+export const RECORD = attendanceRecordId(STARTED, RUN)
 const HOUR = 3_600_000
 
 export const startedRaidDoc = (overrides: DocumentData = {}): DocumentData =>
@@ -54,6 +57,8 @@ export function attendancePeople(count: number, start = 0): AttendancePeople {
 
 export type SaveOptions = {
   raidId?: string
+  /** Which raid of the night; null for a whole night's record (the rules take a correction of one, and no new one). */
+  run?: AttendanceRun | null
   people?: AttendancePeople
   raidDate?: string
   raidName?: string
@@ -73,37 +78,39 @@ const clean = (data: DocumentData): DocumentData => Object.fromEntries(Object.en
  * One save as saveRaidAttendance sends it, by `who`: the record (a set of a new one, an update of a stored one) and its entry. The raid's date and name
  * default to what is stored on the raid now. Honest unless a test overrides a part or leaves one out.
  */
-export async function saveAttendance(db: Firestore, who: Persona, { raidId = STARTED, people = attendancePeople(3), raidDate, raidName, record = {}, entry = {}, entryId, reason, skipRecord = false, skipEntry = false }: SaveOptions = {}) {
+export async function saveAttendance(db: Firestore, who: Persona, { raidId = STARTED, run = RUN, people = attendancePeople(3), raidDate, raidName, record = {}, entry = {}, entryId, reason, skipRecord = false, skipEntry = false }: SaveOptions = {}) {
   const raid = await stored(`raids/${raidId}`)
-  const existing = await stored(`attendance/${raidId}`)
-  const current = existing ? readAttendanceRecord(raidId, existing) : null
-  if (existing && !current) throw new Error(`The stored record of ${raidId} cannot be read.`)
+  const id = attendanceRecordId(raidId, run)
+  const existing = await stored(`attendance/${id}`)
+  const current = existing ? readAttendanceRecord(id, existing) : null
+  if (existing && !current) throw new Error(`The stored record ${id} cannot be read.`)
   const next = { raidDate: raidDate ?? raid?.date ?? STARTED_DATE, raidName: raidName ?? raid?.name ?? STARTED_NAME, people }
   const change = attendanceChange(current, next) ?? { rev: (current?.rev ?? 0) + 1, action: current ? 'edit' : 'create', item: next.raidName, changed: [], before: {}, after: {} }
   const uid = uidOf(who)
   const batch = writeBatch(db)
   if (!skipRecord) {
-    const ref = guildDoc(db, `attendance/${raidId}`)
+    const ref = guildDoc(db, `attendance/${id}`)
     if (current) batch.update(ref, clean({ ...next, rev: change.rev, updatedBy: uid, updatedAt: serverTimestamp(), ...record }))
-    else batch.set(ref, clean({ ...next, rev: 1, createdBy: uid, createdAt: serverTimestamp(), updatedBy: uid, updatedAt: serverTimestamp(), ...record }))
+    else batch.set(ref, clean({ ...next, ...(run ? { raidId, ...run } : {}), rev: 1, createdBy: uid, createdAt: serverTimestamp(), updatedBy: uid, updatedAt: serverTimestamp(), ...record }))
   }
   if (!skipEntry) {
-    batch.set(guildDoc(db, `attendanceLog/${entryId ?? `attendance_${raidId}_${change.rev}`}`), clean({
-      at: serverTimestamp(), by: uid, byName: displayNameOf(uid), raidId, ...change, ...(reason ? { reason } : {}), ...entry,
+    batch.set(guildDoc(db, `attendanceLog/${entryId ?? `attendance_${id}_${change.rev}`}`), clean({
+      at: serverTimestamp(), by: uid, byName: displayNameOf(uid), raidId, ...(run ? { record: id } : {}), ...change, ...(reason ? { reason } : {}), ...entry,
     }))
   }
   return batch.commit()
 }
 
 /** A record and its first entry as if a Raid Leader had saved them earlier, written with the rules off. */
-export async function storeAttendance(raidId = STARTED, people: AttendancePeople = attendancePeople(3), rev = 1) {
+export async function storeAttendance(raidId = STARTED, run: AttendanceRun | null = RUN, people: AttendancePeople = attendancePeople(3), rev = 1) {
+  const id = attendanceRecordId(raidId, run)
   await asAdmin(async (db) => {
     const at = Timestamp.fromMillis(Date.now() - HOUR)
-    await setDoc(guildDoc(db, `attendance/${raidId}`), {
-      raidDate: STARTED_DATE, raidName: STARTED_NAME, people, rev, createdBy: UID.raidLeader, createdAt: at, updatedBy: UID.raidLeader, updatedAt: at,
+    await setDoc(guildDoc(db, `attendance/${id}`), {
+      ...(run ? { raidId, ...run } : {}), raidDate: STARTED_DATE, raidName: STARTED_NAME, people, rev, createdBy: UID.raidLeader, createdAt: at, updatedBy: UID.raidLeader, updatedAt: at,
     })
-    await setDoc(guildDoc(db, `attendanceLog/attendance_${raidId}_${rev}`), {
-      at, by: UID.raidLeader, byName: displayNameOf(UID.raidLeader), raidId, rev, action: rev === 1 ? 'create' : 'edit', item: STARTED_NAME,
+    await setDoc(guildDoc(db, `attendanceLog/attendance_${id}_${rev}`), {
+      at, by: UID.raidLeader, byName: displayNameOf(UID.raidLeader), raidId, ...(run ? { record: id } : {}), rev, action: rev === 1 ? 'create' : 'edit', item: STARTED_NAME,
       changed: ['raidDate', 'raidName', 'people'], before: {}, after: { raidDate: STARTED_DATE, raidName: STARTED_NAME, people },
     })
   })
